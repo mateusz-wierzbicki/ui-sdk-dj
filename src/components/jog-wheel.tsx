@@ -38,6 +38,7 @@ function JogWheel({ deck, shift }: { deck: DeckIndex; shift: boolean }) {
 
   return (
     <div className="jog-field">
+      <div className="jog-frame">
       <span className="jog-label print print-dim" data-pos="search" aria-hidden>
         − Search +
       </span>
@@ -68,6 +69,7 @@ function JogWheel({ deck, shift }: { deck: DeckIndex; shift: boolean }) {
       <span className="jog-label print print-dim" data-pos="fwd" aria-hidden>
         Fwd +
       </span>
+      </div>
     </div>
   )
 }

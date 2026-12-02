@@ -14,7 +14,9 @@ import {
   setHeadphoneLevel,
   setHeadphoneMix,
   setMaster,
-  togglePanel,
+  cyclePanel,
+  setPanel,
+  toggleFxPanel,
   useDj,
   type DeckIndex,
 } from "../state/dj-store"
@@ -22,11 +24,14 @@ import { Fader } from "./fader"
 import { Knob } from "./knob"
 import { ShiftLabel } from "./shift"
 import { useShifted, type Deck } from "./shift-state"
+import { GLOBAL_KEYS, crossfader } from "./shortcuts"
 
 function Mixer() {
   const selected = useDj((store) => store.selected)
   const libraryCount = useDj((store) => store.library.length)
   const filterFade = useDj((store) => store.filterFade)
+  const fxOpen = useDj((store) => store.panel === "fx")
+  const anyShift = useShifted()
 
   return (
     <section className="mixer" aria-label="Mixer">
@@ -39,13 +44,35 @@ function Mixer() {
               <span className="print print-dim">Load</span>
               <span className="load-button">
                 <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2.4} aria-hidden />
-                <Button className="led-button" data-deck="1" aria-label="Load to deck 1" onClick={() => loadSelected(0)} />
+                <Button className="led-button" data-deck="1" aria-label="Load to deck 1" aria-keyshortcuts={GLOBAL_KEYS.loadA} onClick={() => loadSelected(0)}>
+                  <kbd className="keycap" aria-hidden>
+                    {GLOBAL_KEYS.loadA}
+                  </kbd>
+                </Button>
               </span>
+            </div>
+            <div className="load">
+              <span className="print print-dim">FX</span>
+              <Toggle
+                className="led-button fx-toggle"
+                aria-label="Show effects"
+                aria-keyshortcuts={GLOBAL_KEYS.fx}
+                pressed={fxOpen}
+                onPressedChange={toggleFxPanel}
+              >
+                <kbd className="keycap" aria-hidden>
+                  {GLOBAL_KEYS.fx}
+                </kbd>
+              </Toggle>
             </div>
             <div className="load">
               <span className="print print-dim">Load</span>
               <span className="load-button">
-                <Button className="led-button" data-deck="2" aria-label="Load to deck 2" onClick={() => loadSelected(1)} />
+                <Button className="led-button" data-deck="2" aria-label="Load to deck 2" aria-keyshortcuts={GLOBAL_KEYS.loadB} onClick={() => loadSelected(1)}>
+                  <kbd className="keycap" aria-hidden>
+                    {GLOBAL_KEYS.loadB}
+                  </kbd>
+                </Button>
                 <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2.4} aria-hidden />
               </span>
             </div>
@@ -66,7 +93,7 @@ function Mixer() {
             />
             <div className="rail-button">
               <span className="print">Back</span>
-              <Button className="led-button" aria-label="Back" onClick={togglePanel} />
+              <Button className="led-button" aria-label="Back" onClick={() => (anyShift ? cyclePanel() : setPanel("library"))} />
               <ShiftLabel>Panel</ShiftLabel>
             </div>
             <div className="master-well">
@@ -114,7 +141,16 @@ function Mixer() {
               onPressedChange={setFilterFade}
             />
           </div>
-          <Fader aria-label="Crossfader" orientation="horizontal" length={230} ticks={8} fill={false} defaultValue={50} onValueChange={setCrossfader} />
+          <Fader
+            aria-label="Crossfader"
+            orientation="horizontal"
+            length={230}
+            ticks={8}
+            fill={false}
+            defaultValue={50}
+            controller={crossfader}
+            onValueChange={setCrossfader}
+          />
         </div>
       </div>
       <div className="rule-v" />

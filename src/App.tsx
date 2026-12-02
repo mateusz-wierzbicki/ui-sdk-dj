@@ -3,6 +3,8 @@ import { Deck } from "./components/deck"
 import { Mixer } from "./components/mixer"
 import { Screen } from "./components/screen"
 import { ShiftProvider } from "./components/shift"
+import { useKeyboardShortcuts } from "./components/shortcuts"
+import { ShortcutsDialog } from "./components/shortcuts-dialog"
 import { useStage } from "./hooks/use-stage"
 import { addToLibrary, loadFiles, loadTrack, setSamplerFile, wakeAudio, type DeckIndex } from "./state/dj-store"
 
@@ -16,6 +18,7 @@ function dropTarget(event: DragEvent) {
 function App() {
   const stage = useStage()
   const highlighted = useRef<HTMLElement | null>(null)
+  useKeyboardShortcuts()
 
   useEffect(() => {
     const wake = () => wakeAudio()
@@ -91,6 +94,7 @@ function App() {
           </div>
         </div>
       </main>
+      <ShortcutsDialog />
     </ShiftProvider>
   )
 }

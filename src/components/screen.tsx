@@ -1,22 +1,28 @@
 import { useEffect, useRef, type ChangeEvent } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Add01Icon, HeadphonesIcon, MusicNote03Icon, Settings02Icon } from "@hugeicons/core-free-icons"
+import { Add01Icon, KeyboardIcon, MusicNote03Icon } from "@hugeicons/core-free-icons"
 import { Button } from "@ui-sdk/react/button"
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { formatTime } from "../audio/dj-math"
 import {
   addToLibrary,
   beatsLabel,
   browse,
   effectiveBpm,
+  loadTrack,
   position,
   refreshOutputDevices,
   setHeadphoneDevice,
-  togglePanel,
+  setPanel,
+  setShortcutsOpen,
   useDj,
   type DeckIndex,
+  type Panel,
 } from "../state/dj-store"
+import { FxPanel } from "./fx-panel"
+import { GLOBAL_KEYS } from "./shortcuts"
 import { drawOverview, drawZoom } from "./waveform"
 
 const ACCENT = ["rgb(240 168 222)", "rgb(176 188 245)"]
@@ -114,21 +120,8 @@ function formatBeats(beats: number) {
 
 function CenterPanel() {
   const panel = useDj((store) => store.panel)
-  return (
-    <section className="display display-center" data-drop-library aria-label="Library">
-      {panel === "library" ? <Library /> : <AudioSetup />}
-    </section>
-  )
-}
-
-function Library() {
-  const { library, selected } = useDj(useShallow((store) => ({ library: store.library, selected: store.selected })))
-  const listRef = useRef<HTMLOListElement>(null)
+  const count = useDj((store) => store.library.length)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView({ block: "nearest" })
-  }, [selected])
 
   const onFiles = (event: ChangeEvent<HTMLInputElement>) => {
     void addToLibrary(Array.from(event.target.files ?? []))
@@ -136,45 +129,94 @@ function Library() {
   }
 
   return (
-    <>
-      <header className="library-head">
-        <span className="print">Library</span>
-        <span className="print print-dim">{library.length} tracks</span>
-        <span className="library-actions">
-          <Button className="screen-button" aria-label="Add tracks" onClick={() => inputRef.current?.click()}>
-            <HugeiconsIcon icon={Add01Icon} strokeWidth={2.2} aria-hidden />
-          </Button>
-          <Button className="screen-button" aria-label="Audio setup" onClick={togglePanel}>
-            <HugeiconsIcon icon={Settings02Icon} strokeWidth={2} aria-hidden />
-          </Button>
-        </span>
-        <input ref={inputRef} type="file" accept="audio/*,.mp3" multiple hidden onChange={onFiles} />
-      </header>
-      {library.length ? (
-        <ol className="library-list" ref={listRef}>
-          {library.map((track, index) => (
-            <li
-              key={track.id}
-              data-index={index}
-              data-selected={index === selected ? "" : undefined}
-              draggable
-              onDragStart={(event) => event.dataTransfer.setData("application/x-dj-track", track.id)}
-              onClick={() => browse(index)}
-            >
-              <span className="library-title">{track.title}</span>
-              <span className="library-meta">{track.bpm ? track.bpm.toFixed(0) : ""}</span>
-              <span className="library-meta">{track.duration ? formatTime(track.duration).replace(/\.\d$/, "") : ""}</span>
-              <span className="library-artist">{track.artist}</span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <div className="library-empty">
-          <span className="print">Drop MP3s here</span>
-          <span className="print print-dim">Turn Browse, then press Load ◀ or ▶</span>
-        </div>
-      )}
-    </>
+    <section className="display display-center" data-drop-library aria-label="Browser">
+      <Tabs className="center-tabs" value={panel} onValueChange={(value) => value && setPanel(value as Panel)}>
+        <header className="library-head">
+          <TabsList className="screen-tabs" aria-label="Screen">
+            <TabsTab value="library" className="screen-tab">
+              Library <em>{count}</em>
+            </TabsTab>
+            <TabsTab value="fx" className="screen-tab">
+              FX <kbd aria-hidden>{GLOBAL_KEYS.fx}</kbd>
+            </TabsTab>
+            <TabsTab value="setup" className="screen-tab">
+              Audio
+            </TabsTab>
+          </TabsList>
+          <span className="library-actions">
+            <Button className="screen-button" aria-label="Add tracks" onClick={() => inputRef.current?.click()}>
+              <HugeiconsIcon icon={Add01Icon} strokeWidth={2.2} aria-hidden />
+            </Button>
+            <Button className="screen-button" aria-label="Keyboard shortcuts" aria-keyshortcuts="Shift+Slash" onClick={() => setShortcutsOpen(true)}>
+              <HugeiconsIcon icon={KeyboardIcon} strokeWidth={2} aria-hidden />
+            </Button>
+          </span>
+          <input ref={inputRef} type="file" accept="audio/*,.mp3" multiple hidden onChange={onFiles} />
+        </header>
+        <TabsPanel value="library" className="center-panel">
+          <Library onAdd={() => inputRef.current?.click()} />
+        </TabsPanel>
+        <TabsPanel value="fx" className="center-panel">
+          <FxPanel />
+        </TabsPanel>
+        <TabsPanel value="setup" className="center-panel">
+          <AudioSetup />
+        </TabsPanel>
+      </Tabs>
+    </section>
+  )
+}
+
+function Library({ onAdd }: { onAdd: () => void }) {
+  const { library, selected } = useDj(useShallow((store) => ({ library: store.library, selected: store.selected })))
+  const listRef = useRef<HTMLOListElement>(null)
+
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView({ block: "nearest" })
+  }, [selected])
+
+  if (!library.length) {
+    return (
+      <div className="library-empty">
+        <span className="print">Drop MP3s here</span>
+        <Button className="screen-button screen-button-text" onClick={onAdd}>
+          Choose files
+        </Button>
+        <span className="print print-dim">Press ? for keyboard shortcuts</span>
+      </div>
+    )
+  }
+
+  return (
+    <ol className="library-list" ref={listRef}>
+      {library.map((track, index) => (
+        <li
+          key={track.id}
+          data-index={index}
+          data-selected={index === selected ? "" : undefined}
+          draggable
+          onDragStart={(event) => event.dataTransfer.setData("application/x-dj-track", track.id)}
+          onClick={() => browse(index)}
+        >
+          <span className="library-load">
+            <Button className="load-chip" data-deck="1" aria-label={`Load ${track.title} to deck A`} title={`Load to deck A  ${GLOBAL_KEYS.loadA}`} onClick={() => void loadTrack(0, track.id)}>
+              A
+            </Button>
+          </span>
+          <span className="library-text">
+            <span className="library-title">{track.title}</span>
+            <span className="library-artist">{track.artist || "Unknown artist"}</span>
+          </span>
+          <span className="library-meta">{track.bpm ? track.bpm.toFixed(0) : "–"}</span>
+          <span className="library-meta">{track.duration ? formatTime(track.duration).replace(/\.\d$/, "") : ""}</span>
+          <span className="library-load">
+            <Button className="load-chip" data-deck="2" aria-label={`Load ${track.title} to deck B`} title={`Load to deck B  ${GLOBAL_KEYS.loadB}`} onClick={() => void loadTrack(1, track.id)}>
+              B
+            </Button>
+          </span>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -189,21 +231,11 @@ function AudioSetup() {
 
   return (
     <div className="setup">
-      <header className="library-head">
-        <span className="print">
-          <HugeiconsIcon icon={HeadphonesIcon} strokeWidth={2} aria-hidden /> Headphones
-        </span>
-        <span className="library-actions">
-          <Button className="screen-button screen-button-text" onClick={togglePanel}>
-            Done
-          </Button>
-        </span>
-      </header>
       <Select
         value={device ?? "off"}
         onValueChange={(value) => void setHeadphoneDevice(value === "off" || value === null ? null : String(value))}
       >
-        <SelectLabel className="print print-dim">Cue output</SelectLabel>
+        <SelectLabel className="print print-dim">Headphone cue output</SelectLabel>
         <SelectTrigger className="setup-trigger">
           <SelectValue />
         </SelectTrigger>

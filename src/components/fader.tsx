@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react"
-import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/react/slider"
+import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack, type createSliderController } from "@ui-sdk/react/slider"
 
 type FaderProps = {
   "aria-label": string
@@ -12,6 +12,7 @@ type FaderProps = {
   step?: number
   defaultValue?: number
   onValueChange?: (value: number) => void
+  controller?: ReturnType<typeof createSliderController<number>>
 }
 
 function Fader({ orientation = "vertical", length, ticks = 10, fill = true, "aria-label": label, onValueChange, ...slider }: FaderProps) {

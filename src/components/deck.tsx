@@ -1,7 +1,6 @@
 import { HugeiconsIcon } from "@hugeicons/react"
 import { PauseIcon, PlayIcon, PreviousIcon } from "@hugeicons/core-free-icons"
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
-import { ECHO_BEATS } from "../audio/fx"
 import {
   AUTO_LOOP_BEATS,
   ROLL_BEATS,
@@ -11,13 +10,10 @@ import {
   padDown,
   padUp,
   pressSync,
-  setFxBeats,
-  setFxLevel,
   setKeylock,
   setPadMode,
   setPitch,
   setVinyl,
-  toggleFx,
   togglePlay,
   toggleSlip,
   useDj,
@@ -28,9 +24,9 @@ import {
 import { Fader } from "./fader"
 import { HoldButton } from "./hold-button"
 import { JogWheel } from "./jog-wheel"
-import { Knob } from "./knob"
 import { MomentaryButton } from "./momentary-button"
 import { ShiftLabel } from "./shift"
+import { DECK_KEYS } from "./shortcuts"
 import { useShift, useShifted, type Deck as DeckNumber } from "./shift-state"
 
 const modes: { value: PadMode; label: string; sub: string; shift: string }[] = [
@@ -41,7 +37,6 @@ const modes: { value: PadMode; label: string; sub: string; shift: string }[] = [
 ]
 
 const pads = [0, 1, 2, 3] as const
-const BEAT_STEP = 100 / (ECHO_BEATS.length - 1)
 
 function beatsText(beats: number) {
   return beats >= 1 ? String(beats) : `1/${Math.round(1 / beats)}`
@@ -82,6 +77,7 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
   const samplerNames = useDj((store) => store.samplerNames)
   const { setHeld, held } = useShift()
   const shift = useShifted(deck)
+  const keys = DECK_KEYS[index]
 
   return (
     <section className="deck" data-deck={deck} data-side={side} data-drop-deck={index} aria-label={`Deck ${deck}`}>
@@ -147,37 +143,6 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
       </div>
 
       <div className="deck-main">
-        <fieldset className="fx">
-          <legend className="fx-title">FX{deck}</legend>
-          {[0, 1, 2].map((slot) => (
-            <div className="fx-slot" key={slot}>
-              <span className="print">{state.fxTypes[slot]}</span>
-              <Toggle
-                className="led-button"
-                aria-label={`Deck ${deck} effect ${slot + 1}`}
-                pressed={state.fxOn[slot]}
-                onPressedChange={(_pressed, details) => {
-                  if (shift) details.cancel()
-                  toggleFx(index, slot, shift)
-                }}
-              />
-              <ShiftLabel deck={deck}>Select</ShiftLabel>
-            </div>
-          ))}
-          <Knob
-            className="fx-level"
-            label={
-              <>
-                {shift ? `Beats ${beatsText(ECHO_BEATS[state.fxBeats])}` : "Level"} <ShiftLabel deck={deck}>Beats</ShiftLabel>
-              </>
-            }
-            aria-label={`Deck ${deck} effect level`}
-            scale="arc"
-            value={shift ? state.fxBeats * BEAT_STEP : state.fxLevel}
-            onValueChange={(value) => (shift ? setFxBeats(index, Math.round(value / BEAT_STEP)) : setFxLevel(index, value))}
-          />
-        </fieldset>
-
         <JogWheel deck={index} shift={shift} />
 
         <div className="deck-perform">
@@ -217,12 +182,16 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
                   data-lit={info.lit ? "" : undefined}
                   data-sample-slot={state.padMode === "sampler" ? `${state.samplerBank}:${pad}` : undefined}
                   aria-label={`Deck ${deck} pad ${pad + 1}`}
+                  aria-keyshortcuts={keys.pads[pad]}
                   onDown={() => padDown(index, pad, shift)}
                   onUp={() => padUp(index)}
                 >
                   <span className="pad-label" aria-hidden>
                     {info.label}
                   </span>
+                  <kbd className="keycap" aria-hidden>
+                    {keys.pads[pad]}
+                  </kbd>
                 </MomentaryButton>
               )
             })}
@@ -233,24 +202,32 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
               className="transport-button"
               data-kind="play"
               aria-label={`Deck ${deck} play or pause`}
+              aria-keyshortcuts={keys.play}
               pressed={state.playing && !state.previewing}
               onPressedChange={() => togglePlay(index)}
             >
               <span className="transport-tag" aria-hidden>
                 <HugeiconsIcon icon={PlayIcon} strokeWidth={2.4} />/<HugeiconsIcon icon={PauseIcon} strokeWidth={2.4} />
               </span>
+              <kbd className="keycap" aria-hidden>
+                {keys.play}
+              </kbd>
             </Toggle>
             <MomentaryButton
               className="transport-button"
               data-kind="cue"
               data-held={state.previewing ? "" : undefined}
               aria-label={`Deck ${deck} cue`}
+              aria-keyshortcuts={keys.cue}
               onDown={() => cueDown(index, shift)}
               onUp={() => cueUp(index)}
             >
               <span className="transport-tag" aria-hidden>
                 Cue
               </span>
+              <kbd className="keycap" aria-hidden>
+                {keys.cue}
+              </kbd>
               <span className="transport-shift">
                 <ShiftLabel deck={deck}>
                   <HugeiconsIcon icon={PreviousIcon} size={9} strokeWidth={2.6} />
@@ -261,12 +238,16 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
               className="transport-button"
               data-kind="sync"
               aria-label={`Deck ${deck} sync`}
+              aria-keyshortcuts={keys.sync}
               pressed={state.sync}
               onPressedChange={() => pressSync(index, shift)}
             >
               <span className="transport-tag" aria-hidden>
                 Sync
               </span>
+              <kbd className="keycap" aria-hidden>
+                {keys.sync}
+              </kbd>
               <span className="transport-shift">
                 <ShiftLabel deck={deck}>Off</ShiftLabel>
               </span>
@@ -281,6 +262,9 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
               <span className="transport-tag" aria-hidden>
                 Shift
               </span>
+              <kbd className="keycap" aria-hidden>
+                ⇧
+              </kbd>
             </HoldButton>
           </div>
         </div>

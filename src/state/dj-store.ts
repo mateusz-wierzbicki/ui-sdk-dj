@@ -74,6 +74,7 @@ type LibraryTrack = {
 }
 
 type OutputDevice = { id: string; label: string }
+type Panel = "library" | "fx" | "setup"
 
 type DjState = {
   decks: [DeckState, DeckState]
@@ -84,7 +85,8 @@ type DjState = {
   outputDevices: OutputDevice[]
   outputError: string | null
   samplerNames: string[][]
-  panel: "library" | "setup"
+  panel: Panel
+  shortcutsOpen: boolean
 }
 
 const NO_LOOP: LoopState = { active: false, start: 0, end: 0, beats: null, roll: false }
@@ -139,6 +141,7 @@ const useDj = create<DjState>(() => ({
   outputError: null,
   samplerNames: SAMPLE_BANKS.map((bank) => bank.map((sample) => sample.name)),
   panel: "library",
+  shortcutsOpen: false,
 }))
 
 const engine = () => getEngine(DEFAULT_FX)
@@ -676,8 +679,22 @@ async function setHeadphoneDevice(deviceId: string | null) {
   }
 }
 
-function togglePanel() {
-  useDj.setState((state) => ({ panel: state.panel === "library" ? "setup" : "library" }))
+const PANELS: Panel[] = ["library", "fx", "setup"]
+
+function setPanel(panel: Panel) {
+  useDj.setState({ panel })
+}
+
+function toggleFxPanel() {
+  useDj.setState((state) => ({ panel: state.panel === "fx" ? "library" : "fx" }))
+}
+
+function cyclePanel() {
+  useDj.setState((state) => ({ panel: PANELS[(PANELS.indexOf(state.panel) + 1) % PANELS.length] }))
+}
+
+function setShortcutsOpen(open: boolean) {
+  useDj.setState({ shortcutsOpen: open })
 }
 
 function beatsLabel(index: number) {
@@ -725,7 +742,10 @@ export {
   setSamplerFile,
   setVinyl,
   toggleFx,
-  togglePanel,
+  cyclePanel,
+  setPanel,
+  setShortcutsOpen,
+  toggleFxPanel,
   togglePlay,
   toggleSlip,
   useDj,
@@ -735,4 +755,5 @@ export {
   type LibraryTrack,
   type LoadedTrack,
   type PadMode,
+  type Panel,
 }

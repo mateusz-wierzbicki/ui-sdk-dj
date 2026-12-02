@@ -7,7 +7,7 @@ test("an agent can find and change the console's controls", async () => {
   const agent = createAgent()
   render(<App />)
 
-  const components = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more")
+  const components = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more" && entry.component !== "closed")
   for (const entry of components) {
     expect(entry.label, `${entry.component} ${entry.ref} has no name`).toBeTruthy()
   }
@@ -29,9 +29,11 @@ test("an agent can find and change the console's controls", async () => {
       { ref: "Channel 1 high", action: "setValue", args: [70] },
       { ref: "Deck 1 jog wheel", action: "nudge", args: [45] },
       { ref: "Crossfader", action: "setValue", args: [20] },
+      { ref: "Deck 1 effect 1", action: "setPressed", args: [true] },
     ],
   })
   expect(result.ok, result.error?.message).toBe(true)
   expect(screen.getByRole("slider", { name: "Channel 1 high" }).getAttribute("aria-valuenow")).toBe("70")
   expect(screen.getByRole("slider", { name: "Deck 1 jog wheel" }).getAttribute("aria-valuenow")).toBe("45")
+  expect(screen.getByRole("button", { name: "Deck 1 effect 1" }).getAttribute("aria-pressed")).toBe("true")
 })
