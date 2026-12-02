@@ -1,0 +1,738 @@
+import { create } from "zustand"
+import { computeWaveform, decode, detectBeatGrid, readTags, type Waveform } from "../audio/analysis"
+import {
+  beatLength,
+  beatLoop,
+  clamp,
+  doubleLoop,
+  halveLoop,
+  jogDegreesToSeconds,
+  nextTempoRange,
+  phaseCorrection,
+  pitchToRate,
+  type BeatGrid,
+  type TempoRange,
+} from "../audio/dj-math"
+import { getEngine } from "../audio/engine"
+import { ECHO_BEATS, FX_TYPES, type FxType } from "../audio/fx"
+import { SAMPLE_BANKS } from "../audio/samples"
+
+type DeckIndex = 0 | 1
+type PadMode = "hot-cue" | "auto-loop" | "manual-loop" | "sampler"
+
+type LoadedTrack = {
+  id: string
+  title: string
+  artist: string
+  artwork: string | null
+  duration: number
+  grid: BeatGrid | null
+  analyzing: boolean
+  waveform: Waveform
+}
+
+type LoopState = { active: boolean; start: number; end: number; beats: number | null; roll: boolean }
+
+type DeckState = {
+  track: LoadedTrack | null
+  loading: string | null
+  error: string | null
+  playing: boolean
+  previewing: boolean
+  cuePoint: number
+  hotCues: (number | null)[]
+  hotCueBank: 0 | 1
+  loop: LoopState
+  loopIn: number | null
+  padMode: PadMode
+  rollMode: boolean
+  samplerBank: 0 | 1
+  samplesPlaying: boolean[]
+  keylock: boolean
+  vinyl: boolean
+  slip: boolean
+  sync: boolean
+  tempoRange: TempoRange
+  pitch: number
+  rate: number
+  fxTypes: FxType[]
+  fxOn: boolean[]
+  fxLevel: number
+  fxBeats: number
+  headphoneCue: boolean
+  fader: number
+}
+
+type LibraryTrack = {
+  id: string
+  file: File
+  title: string
+  artist: string
+  artwork: string | null
+  duration: number | null
+  bpm: number | null
+}
+
+type OutputDevice = { id: string; label: string }
+
+type DjState = {
+  decks: [DeckState, DeckState]
+  library: LibraryTrack[]
+  selected: number
+  filterFade: boolean
+  headphoneDevice: string | null
+  outputDevices: OutputDevice[]
+  outputError: string | null
+  samplerNames: string[][]
+  panel: "library" | "setup"
+}
+
+const NO_LOOP: LoopState = { active: false, start: 0, end: 0, beats: null, roll: false }
+const DEFAULT_FX: FxType[][] = [
+  ["Echo", "Reverb", "Flanger"],
+  ["Echo", "Reverb", "Phaser"],
+]
+const AUTO_LOOP_BEATS = [1, 2, 4, 8]
+const ROLL_BEATS = [0.125, 0.25, 0.5, 1]
+const VINYL_MOTOR = 0.32
+const DIGITAL_MOTOR = 0.004
+
+function initialDeck(index: DeckIndex): DeckState {
+  return {
+    track: null,
+    loading: null,
+    error: null,
+    playing: false,
+    previewing: false,
+    cuePoint: 0,
+    hotCues: Array(8).fill(null),
+    hotCueBank: 0,
+    loop: NO_LOOP,
+    loopIn: null,
+    padMode: "hot-cue",
+    rollMode: false,
+    samplerBank: 0,
+    samplesPlaying: [false, false, false, false],
+    keylock: false,
+    vinyl: true,
+    slip: false,
+    sync: false,
+    tempoRange: 0.1,
+    pitch: 0,
+    rate: 1,
+    fxTypes: DEFAULT_FX[index],
+    fxOn: [false, false, false],
+    fxLevel: 35,
+    fxBeats: 2,
+    headphoneCue: false,
+    fader: 80,
+  }
+}
+
+const useDj = create<DjState>(() => ({
+  decks: [initialDeck(0), initialDeck(1)],
+  library: [],
+  selected: 0,
+  filterFade: false,
+  headphoneDevice: null,
+  outputDevices: [],
+  outputError: null,
+  samplerNames: SAMPLE_BANKS.map((bank) => bank.map((sample) => sample.name)),
+  panel: "library",
+}))
+
+const engine = () => getEngine(DEFAULT_FX)
+const deckAudio = (deck: DeckIndex) => engine()?.decks[deck] ?? null
+const getDeck = (deck: DeckIndex) => useDj.getState().decks[deck]
+const other = (deck: DeckIndex): DeckIndex => (deck === 0 ? 1 : 0)
+
+function updateDeck(deck: DeckIndex, patch: Partial<DeckState> | ((state: DeckState) => Partial<DeckState>)) {
+  useDj.setState((state) => {
+    const decks = [...state.decks] as [DeckState, DeckState]
+    const current = decks[deck]
+    decks[deck] = { ...current, ...(typeof patch === "function" ? patch(current) : patch) }
+    return { decks }
+  })
+}
+
+function position(deck: DeckIndex) {
+  return deckAudio(deck)?.position() ?? 0
+}
+
+let reportsBound = false
+function bindReports() {
+  const audio = engine()
+  if (!audio || reportsBound) return
+  reportsBound = true
+  audio.decks.forEach((deckNode, index) => {
+    deckNode.onReport = (report) => {
+      const deck = index as DeckIndex
+      const state = getDeck(deck)
+      if (report.ended && state.playing) updateDeck(deck, { playing: false, previewing: false })
+    }
+  })
+}
+
+/** Starts the audio context on the first press or key, as browsers require. */
+function wakeAudio() {
+  const audio = engine()
+  if (!audio) return
+  bindReports()
+  audio.resume()
+}
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10)
+}
+
+function isAudioFile(file: File) {
+  return file.type.startsWith("audio/") || /\.(mp3|wav|m4a|aac|ogg|oga|flac|aif|aiff)$/i.test(file.name)
+}
+
+async function addToLibrary(files: File[]) {
+  const audioFiles = files.filter(isAudioFile)
+  const added: LibraryTrack[] = []
+  for (const file of audioFiles) {
+    const tags = await readTags(file)
+    added.push({ id: newId(), file, ...tags, duration: null, bpm: null })
+  }
+  if (added.length) useDj.setState((state) => ({ library: [...state.library, ...added] }))
+  return added
+}
+
+function patchLibrary(id: string, patch: Partial<LibraryTrack>) {
+  useDj.setState((state) => ({ library: state.library.map((track) => (track.id === id ? { ...track, ...patch } : track)) }))
+}
+
+async function loadTrack(deck: DeckIndex, libraryId: string) {
+  const audio = engine()
+  const entry = useDj.getState().library.find((track) => track.id === libraryId)
+  if (!audio || !entry) return
+  wakeAudio()
+  updateDeck(deck, { loading: entry.title, error: null })
+  try {
+    await audio.ready
+    const buffer = await decode(audio.context, entry.file)
+    const waveform = computeWaveform(buffer)
+    const node = audio.decks[deck]
+    node.pause()
+    node.setLoop(false)
+    node.setSlip(false, false)
+    node.setScratch(false)
+    node.load(buffer)
+    node.setTempo(1)
+    node.setMotor(getDeck(deck).vinyl ? VINYL_MOTOR : DIGITAL_MOTOR)
+    updateDeck(deck, {
+      track: {
+        id: entry.id,
+        title: entry.title,
+        artist: entry.artist,
+        artwork: entry.artwork,
+        duration: buffer.duration,
+        grid: null,
+        analyzing: true,
+        waveform,
+      },
+      loading: null,
+      playing: false,
+      previewing: false,
+      cuePoint: 0,
+      hotCues: Array(8).fill(null),
+      loop: NO_LOOP,
+      loopIn: null,
+      sync: false,
+      rate: pitchToRate(getDeck(deck).pitch, getDeck(deck).tempoRange),
+    })
+    applyRate(deck)
+    patchLibrary(entry.id, { duration: buffer.duration })
+    const grid = await detectBeatGrid(buffer)
+    if (getDeck(deck).track?.id !== entry.id) return
+    updateDeck(deck, (state) => ({
+      track: state.track ? { ...state.track, grid, analyzing: false } : null,
+      cuePoint: state.cuePoint === 0 && grid ? grid.offset : state.cuePoint,
+    }))
+    if (grid) patchLibrary(entry.id, { bpm: grid.bpm })
+    updateFxTempo(deck)
+  } catch {
+    updateDeck(deck, { loading: null, error: `Couldn't read ${entry.file.name}` })
+  }
+}
+
+async function loadFiles(deck: DeckIndex, files: File[]) {
+  const added = await addToLibrary(files)
+  if (added[0]) await loadTrack(deck, added[0].id)
+}
+
+function loadSelected(deck: DeckIndex) {
+  const { library, selected } = useDj.getState()
+  const entry = library[selected]
+  if (entry) void loadTrack(deck, entry.id)
+}
+
+function browse(index: number) {
+  const count = useDj.getState().library.length
+  useDj.setState({ selected: clamp(Math.round(index), 0, Math.max(0, count - 1)) })
+}
+
+/* ---------- tempo and sync ---------- */
+
+function effectiveBpm(deck: DeckIndex) {
+  const state = getDeck(deck)
+  return state.track?.grid ? state.track.grid.bpm * state.rate : null
+}
+
+function syncedRate(deck: DeckIndex) {
+  const own = getDeck(deck).track?.grid
+  const target = effectiveBpm(other(deck))
+  if (!own || !target) return null
+  let rate = target / own.bpm
+  if (rate > 1.5) rate /= 2
+  if (rate < 0.67) rate *= 2
+  return clamp(rate, 0.5, 2)
+}
+
+function applyRate(deck: DeckIndex) {
+  const state = getDeck(deck)
+  const rate = state.sync ? (syncedRate(deck) ?? state.rate) : pitchToRate(state.pitch, state.tempoRange)
+  updateDeck(deck, { rate })
+  deckAudio(deck)?.setTempo(rate)
+  updateFxTempo(deck)
+  const follower = other(deck)
+  if (getDeck(follower).sync && !state.sync) {
+    const followerRate = syncedRate(follower)
+    if (followerRate) {
+      updateDeck(follower, { rate: followerRate })
+      deckAudio(follower)?.setTempo(followerRate)
+      updateFxTempo(follower)
+    }
+  }
+}
+
+function setPitch(deck: DeckIndex, pitch: number) {
+  updateDeck(deck, { pitch })
+  if (!getDeck(deck).sync) applyRate(deck)
+}
+
+function cycleTempoRange(deck: DeckIndex) {
+  updateDeck(deck, (state) => ({ tempoRange: nextTempoRange(state.tempoRange) }))
+  applyRate(deck)
+}
+
+function pressSync(deck: DeckIndex, shift: boolean) {
+  if (shift) {
+    updateDeck(deck, { sync: false })
+    applyRate(deck)
+    return
+  }
+  const own = getDeck(deck)
+  const target = getDeck(other(deck))
+  if (!own.track?.grid || !target.track?.grid) return
+  updateDeck(other(deck), { sync: false })
+  updateDeck(deck, { sync: true })
+  applyRate(deck)
+  const correction = phaseCorrection(own.track.grid, position(deck), target.track.grid, position(other(deck)))
+  deckAudio(deck)?.seek(position(deck) + correction)
+}
+
+/* ---------- transport ---------- */
+
+function play(deck: DeckIndex) {
+  if (!getDeck(deck).track) return
+  wakeAudio()
+  deckAudio(deck)?.play()
+  updateDeck(deck, { playing: true })
+}
+
+function pause(deck: DeckIndex, instant = false) {
+  deckAudio(deck)?.pause(instant)
+  updateDeck(deck, { playing: false })
+}
+
+function togglePlay(deck: DeckIndex) {
+  const state = getDeck(deck)
+  if (!state.track) return
+  if (state.previewing) {
+    updateDeck(deck, { previewing: false })
+    return
+  }
+  if (state.playing) pause(deck)
+  else play(deck)
+}
+
+function cueDown(deck: DeckIndex, shift: boolean) {
+  const state = getDeck(deck)
+  const audio = deckAudio(deck)
+  if (!state.track || !audio) return
+  wakeAudio()
+  if (shift) {
+    audio.seek(0)
+    return
+  }
+  if (state.playing) {
+    pause(deck, true)
+    audio.seek(state.cuePoint)
+    return
+  }
+  const now = position(deck)
+  const cuePoint = Math.abs(now - state.cuePoint) > 0.02 ? now : state.cuePoint
+  audio.seek(cuePoint)
+  audio.play()
+  updateDeck(deck, { cuePoint, playing: true, previewing: true })
+}
+
+function cueUp(deck: DeckIndex) {
+  const state = getDeck(deck)
+  if (!state.previewing) return
+  pause(deck, true)
+  deckAudio(deck)?.seek(state.cuePoint)
+  updateDeck(deck, { previewing: false })
+}
+
+function setKeylock(deck: DeckIndex, on: boolean) {
+  updateDeck(deck, { keylock: on })
+  deckAudio(deck)?.setKeylock(on)
+}
+
+function setVinyl(deck: DeckIndex, on: boolean) {
+  updateDeck(deck, { vinyl: on })
+  deckAudio(deck)?.setMotor(on ? VINYL_MOTOR : DIGITAL_MOTOR)
+}
+
+function toggleSlip(deck: DeckIndex) {
+  updateDeck(deck, (state) => ({ slip: !state.slip }))
+}
+
+/* ---------- jog wheel ---------- */
+
+const bendTimers: [number, number] = [0, 0]
+const jogScratching: [boolean, boolean] = [false, false]
+
+function jogTouch(deck: DeckIndex, touched: boolean) {
+  const state = getDeck(deck)
+  const audio = deckAudio(deck)
+  if (!state.track || !audio) return
+  wakeAudio()
+  if (touched && (state.vinyl || !state.playing)) {
+    if (state.slip && state.playing) audio.setSlip(true)
+    audio.setScratch(true)
+    jogScratching[deck] = true
+  } else if (!touched && jogScratching[deck]) {
+    audio.setScratch(false)
+    if (state.slip) audio.setSlip(false)
+    jogScratching[deck] = false
+  }
+}
+
+function jogTurn(deck: DeckIndex, degrees: number, shift: boolean) {
+  const state = getDeck(deck)
+  const audio = deckAudio(deck)
+  if (!state.track || !audio) return
+  if (shift) {
+    audio.seek(position(deck) + (degrees / 360) * 10)
+    return
+  }
+  if (jogScratching[deck]) {
+    audio.scratchMove(jogDegreesToSeconds(degrees))
+    return
+  }
+  if (state.playing) {
+    audio.setBend(clamp(degrees * 0.01, -0.6, 0.6))
+    window.clearTimeout(bendTimers[deck])
+    bendTimers[deck] = window.setTimeout(() => audio.setBend(0), 90)
+    return
+  }
+  audio.seek(position(deck) + jogDegreesToSeconds(degrees))
+}
+
+/* ---------- pads ---------- */
+
+function setPadMode(deck: DeckIndex, mode: PadMode, shift: boolean) {
+  const state = getDeck(deck)
+  const patch: Partial<DeckState> = { padMode: mode }
+  if (mode === "auto-loop") patch.rollMode = shift ? !state.rollMode : state.padMode === "auto-loop" ? state.rollMode : false
+  if (shift && mode === "hot-cue") patch.hotCueBank = state.hotCueBank === 0 ? 1 : 0
+  if (shift && mode === "sampler") patch.samplerBank = state.samplerBank === 0 ? 1 : 0
+  updateDeck(deck, patch)
+}
+
+function setLoop(deck: DeckIndex, loop: LoopState) {
+  updateDeck(deck, { loop })
+  deckAudio(deck)?.setLoop(loop.active, loop.start, loop.end)
+}
+
+const sampleSources: (AudioBufferSourceNode | null)[][] = [
+  [null, null, null, null],
+  [null, null, null, null],
+]
+
+function padDown(deck: DeckIndex, pad: number, shift: boolean) {
+  const state = getDeck(deck)
+  const audio = deckAudio(deck)
+  wakeAudio()
+
+  if (state.padMode === "sampler") {
+    const bank = state.samplerBank
+    sampleSources[deck][pad]?.stop()
+    sampleSources[deck][pad] = null
+    if (shift) return
+    const source = engine()?.playSample(bank, pad) ?? null
+    sampleSources[deck][pad] = source
+    updateDeck(deck, (current) => ({ samplesPlaying: current.samplesPlaying.map((on, index) => (index === pad ? true : on)) }))
+    source?.addEventListener("ended", () => {
+      if (sampleSources[deck][pad] !== source) return
+      sampleSources[deck][pad] = null
+      updateDeck(deck, (current) => ({ samplesPlaying: current.samplesPlaying.map((on, index) => (index === pad ? false : on)) }))
+    })
+    return
+  }
+
+  if (!state.track || !audio) return
+  const now = position(deck)
+  const grid = state.track.grid
+
+  if (state.padMode === "hot-cue") {
+    const index = state.hotCueBank * 4 + pad
+    const cue = state.hotCues[index]
+    if (shift) {
+      updateDeck(deck, (current) => ({ hotCues: current.hotCues.map((value, i) => (i === index ? null : value)) }))
+      return
+    }
+    if (cue === null) {
+      updateDeck(deck, (current) => ({ hotCues: current.hotCues.map((value, i) => (i === index ? now : value)) }))
+      return
+    }
+    audio.seek(cue)
+    if (!state.playing) play(deck)
+    return
+  }
+
+  if (state.padMode === "auto-loop") {
+    if (state.rollMode) {
+      const beats = ROLL_BEATS[pad]
+      const loop = beatLoop(grid, now, beats)
+      audio.setSlip(true)
+      setLoop(deck, { ...loop, active: true, beats, roll: true })
+      return
+    }
+    const beats = AUTO_LOOP_BEATS[pad]
+    if (state.loop.active && state.loop.beats === beats) {
+      setLoop(deck, { ...state.loop, active: false })
+      return
+    }
+    setLoop(deck, { ...beatLoop(grid, now, beats), active: true, beats, roll: false })
+    return
+  }
+
+  if (state.padMode === "manual-loop") {
+    if (pad === 0) {
+      updateDeck(deck, { loopIn: now })
+      if (state.loop.active) setLoop(deck, { ...state.loop, active: false })
+    } else if (pad === 1) {
+      const start = state.loopIn ?? (state.loop.end > state.loop.start ? state.loop.start : null)
+      if (start !== null && now > start + 0.02) setLoop(deck, { active: true, start, end: now, beats: null, roll: false })
+    } else if (pad === 2) {
+      if (state.loop.active) setLoop(deck, { ...state.loop, active: false })
+      else if (state.loop.end > state.loop.start) {
+        setLoop(deck, { ...state.loop, active: true })
+        audio.seek(state.loop.start)
+      }
+    } else if (state.loop.end > state.loop.start) {
+      const resized = shift ? doubleLoop(state.loop, state.track.duration) : halveLoop(state.loop)
+      const beats = state.loop.beats ? state.loop.beats * (shift ? 2 : 0.5) : null
+      setLoop(deck, { ...state.loop, ...resized, beats })
+    }
+  }
+}
+
+function padUp(deck: DeckIndex) {
+  const state = getDeck(deck)
+  if (state.padMode === "auto-loop" && state.loop.roll && state.loop.active) {
+    setLoop(deck, { ...NO_LOOP })
+    deckAudio(deck)?.setSlip(false)
+  }
+}
+
+function setSamplerFile(bank: number, slot: number, file: File) {
+  const audio = engine()
+  if (!audio || !isAudioFile(file)) return
+  void decode(audio.context, file).then((buffer) => {
+    audio.setSample(bank, slot, buffer)
+    useDj.setState((state) => ({
+      samplerNames: state.samplerNames.map((names, b) => (b === bank ? names.map((name, s) => (s === slot ? file.name.replace(/\.[^.]+$/, "") : name)) : names)),
+    }))
+  })
+}
+
+/* ---------- effects ---------- */
+
+function fxSeconds(deck: DeckIndex) {
+  const state = getDeck(deck)
+  const bpm = effectiveBpm(deck) ?? 120
+  return ECHO_BEATS[state.fxBeats] * (60 / bpm)
+}
+
+function updateFxTempo(deck: DeckIndex) {
+  deckAudio(deck)?.fx.setTempo(fxSeconds(deck))
+}
+
+function toggleFx(deck: DeckIndex, slot: number, shift: boolean) {
+  const state = getDeck(deck)
+  if (shift) {
+    const next = FX_TYPES[(FX_TYPES.indexOf(state.fxTypes[slot]) + 1) % FX_TYPES.length]
+    updateDeck(deck, { fxTypes: state.fxTypes.map((type, i) => (i === slot ? next : type)) })
+    deckAudio(deck)?.fx.setSlot(slot, next, fxSeconds(deck))
+    return
+  }
+  const on = !state.fxOn[slot]
+  updateDeck(deck, { fxOn: state.fxOn.map((value, i) => (i === slot ? on : value)) })
+  deckAudio(deck)?.fx.setOn(slot, on)
+}
+
+function setFxLevel(deck: DeckIndex, value: number) {
+  updateDeck(deck, { fxLevel: value })
+  deckAudio(deck)?.fx.setLevel(value)
+}
+
+function setFxBeats(deck: DeckIndex, index: number) {
+  updateDeck(deck, { fxBeats: clamp(index, 0, ECHO_BEATS.length - 1) })
+  updateFxTempo(deck)
+}
+
+/* ---------- mixer ---------- */
+
+function setEq(deck: DeckIndex, band: "low" | "mid" | "high", value: number) {
+  deckAudio(deck)?.setEq(band, value)
+}
+
+function setFilter(deck: DeckIndex, value: number) {
+  deckAudio(deck)?.setFilter(value)
+}
+
+function setFader(deck: DeckIndex, value: number, shift: boolean) {
+  const previous = getDeck(deck).fader
+  updateDeck(deck, { fader: value })
+  deckAudio(deck)?.setFader(value)
+  if (!shift || !getDeck(deck).track) return
+  if (previous <= 0.5 && value > 0.5 && !getDeck(deck).playing) play(deck)
+  if (previous > 0.5 && value <= 0.5 && getDeck(deck).playing) {
+    pause(deck, true)
+    deckAudio(deck)?.seek(getDeck(deck).cuePoint)
+  }
+}
+
+function setHeadphoneCue(deck: DeckIndex, on: boolean) {
+  updateDeck(deck, { headphoneCue: on })
+  deckAudio(deck)?.setCue(on)
+}
+
+function setCrossfader(value: number) {
+  engine()?.setCrossfader(value)
+}
+
+function setFilterFade(on: boolean) {
+  useDj.setState({ filterFade: on })
+  engine()?.setFilterFade(on)
+}
+
+function setMaster(value: number) {
+  engine()?.setMaster(value)
+}
+
+function setHeadphoneMix(value: number) {
+  engine()?.setHeadphoneMix(value)
+}
+
+function setHeadphoneLevel(value: number) {
+  engine()?.setHeadphoneLevel(value)
+}
+
+async function refreshOutputDevices(askForNames = false) {
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    useDj.setState({ outputError: "This browser can't list audio outputs." })
+    return
+  }
+  try {
+    if (askForNames) {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+    }
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const outputs = devices
+      .filter((device) => device.kind === "audiooutput" && device.deviceId !== "default")
+      .map((device, index) => ({ id: device.deviceId, label: device.label || `Output ${index + 1}` }))
+    useDj.setState({ outputDevices: outputs, outputError: null })
+  } catch {
+    useDj.setState({ outputError: "Couldn't read the list of outputs." })
+  }
+}
+
+async function setHeadphoneDevice(deviceId: string | null) {
+  wakeAudio()
+  try {
+    await engine()?.setHeadphoneOutput(deviceId)
+    useDj.setState({ headphoneDevice: deviceId, outputError: null })
+  } catch (error) {
+    useDj.setState({ outputError: error instanceof Error ? error.message : "Couldn't use that output." })
+  }
+}
+
+function togglePanel() {
+  useDj.setState((state) => ({ panel: state.panel === "library" ? "setup" : "library" }))
+}
+
+function beatsLabel(index: number) {
+  const beats = ECHO_BEATS[index]
+  return beats >= 1 ? `${beats}` : `1/${Math.round(1 / beats)}`
+}
+
+export {
+  AUTO_LOOP_BEATS,
+  ROLL_BEATS,
+  addToLibrary,
+  beatLength,
+  beatsLabel,
+  browse,
+  cueDown,
+  cueUp,
+  cycleTempoRange,
+  effectiveBpm,
+  getDeck,
+  jogTouch,
+  jogTurn,
+  loadFiles,
+  loadSelected,
+  loadTrack,
+  padDown,
+  padUp,
+  position,
+  pressSync,
+  refreshOutputDevices,
+  setCrossfader,
+  setEq,
+  setFader,
+  setFilter,
+  setFilterFade,
+  setFxBeats,
+  setFxLevel,
+  setHeadphoneCue,
+  setHeadphoneDevice,
+  setHeadphoneLevel,
+  setHeadphoneMix,
+  setKeylock,
+  setMaster,
+  setPadMode,
+  setPitch,
+  setSamplerFile,
+  setVinyl,
+  toggleFx,
+  togglePanel,
+  togglePlay,
+  toggleSlip,
+  useDj,
+  wakeAudio,
+  type DeckIndex,
+  type DeckState,
+  type LibraryTrack,
+  type LoadedTrack,
+  type PadMode,
+}

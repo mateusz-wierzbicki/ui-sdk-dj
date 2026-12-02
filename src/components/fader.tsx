@@ -11,9 +11,10 @@ type FaderProps = {
   max?: number
   step?: number
   defaultValue?: number
+  onValueChange?: (value: number) => void
 }
 
-function Fader({ orientation = "vertical", length, ticks = 10, fill = true, "aria-label": label, ...slider }: FaderProps) {
+function Fader({ orientation = "vertical", length, ticks = 10, fill = true, "aria-label": label, onValueChange, ...slider }: FaderProps) {
   return (
     <div
       className="fader"
@@ -22,7 +23,11 @@ function Fader({ orientation = "vertical", length, ticks = 10, fill = true, "ari
       style={{ "--length": `${length}px`, "--ticks": ticks } as CSSProperties}
     >
       <span className="fader-ticks" aria-hidden />
-      <Slider orientation={orientation} {...slider}>
+      <Slider
+        orientation={orientation}
+        {...slider}
+        onValueChange={(value) => onValueChange?.(Array.isArray(value) ? value[0] : value)}
+      >
         <SliderControl>
           <SliderTrack>
             <SliderIndicator />

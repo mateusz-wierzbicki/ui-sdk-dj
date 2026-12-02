@@ -22,3 +22,17 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - The `ui-sdk` agent skill is installed in `.agents/skills/ui-sdk`, symlinked from `.claude/skills`.
 
 Desktop only: the console renders at 1600×960 and scales to fit the window.
+
+## Playing music
+
+Drop MP3s (or WAV, M4A, OGG, FLAC) on a deck to load them there, or anywhere else to add them to the library. Turn Browse and press Load ◀ or ▶, or drag a library row onto a deck. Files stay in your browser.
+
+- Transport: Play/Pause, CDJ-style Cue (set, preview while held, return), Shift+Cue jumps to the start, Sync matches tempo and beat phase (Shift+Sync turns it off).
+- Tempo fader with ±6/10/16/50% ranges (Shift+Key Lock cycles them). Key lock keeps the pitch while the tempo changes.
+- Jog: in Vinyl mode, holding the platter scratches; otherwise it bends the pitch while playing and scrubs while paused. Shift+jog searches fast. Shift+Vinyl toggles Slip.
+- Pads: hot cues (Shift deletes, Shift+Hot Cue switches to 5–8), auto loops of 1/2/4/8 beats (Shift+Auto Loop switches to rolls), manual loop In/Out/Exit/½× (Shift doubles), and a sampler with built-in sounds (drop a file on a sampler pad to replace one).
+- FX: three effects per deck (Echo, Reverb, Flanger, Phaser). Shift+effect button picks another, Level sets the depth, Shift+Level sets the echo beats.
+- Mixer: 3-band EQ with kills, a bipolar filter, channel faders (Shift+fader starts and stops the deck), crossfader, Filter Fade, master level.
+- Headphones: press Back (or the gear) to choose a second output device for CUE. Chrome and Edge only.
+
+Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [web-audio-beat-detector](https://www.npmjs.com/package/web-audio-beat-detector) for BPM, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.

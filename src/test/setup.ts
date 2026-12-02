@@ -25,4 +25,6 @@ document.head.append(
   }),
 )
 
+HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
+
 afterEach(cleanup)
