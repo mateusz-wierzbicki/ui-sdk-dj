@@ -17,7 +17,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
 - `src/primitives/knob.ts` and `src/primitives/jog-wheel.ts` are custom UI SDK primitives, since UI SDK ships no rotary knob or jog wheel. Both use the slider role. The knob turns on a vertical or horizontal drag, on arrow keys, Page Up/Down and Home/End, and a double click resets it to center. The jog wheel follows a circular drag and nudges with the arrow keys.
 - Faders use UI SDK `Slider`. Lit buttons and the pad mode row use `Toggle` and `ToggleGroup`. Pads, Cue, Load and Back use `Button`.
-- Holding either deck's SHIFT, or the Shift key, lights that deck's secondary labels.
+- Shift: hold the Shift key, or tap a deck's SHIFT button to arm it for the next control (it lets go by itself). The small colored labels show what Shift does on each control.
 - `src/styles/index.css` holds a snapshot of next's dark tokens (DS Manager version 85). `src/styles/console.css` styles the hardware.
 - The `ui-sdk` agent skill is installed in `.agents/skills/ui-sdk`, symlinked from `.claude/skills`.
 
@@ -39,11 +39,11 @@ Keyboard: every control prints its key on it, and **?** lists them all.
 | Pads | 1 2 3 4 | 7 8 9 0 |
 | Pitch bend − / + | A S | K L |
 
-Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shift for each control's second function.
+Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shift (or tap SHIFT) for each control's second function.
 
 - Transport: Play/Pause, CDJ-style Cue (set, preview while held, return), Shift+Cue jumps to the start, Sync matches tempo and beat phase (Shift+Sync turns it off).
 - Tempo fader with ±6/10/16/50% ranges (Shift+Key Lock cycles them). Key lock keeps the pitch while the tempo changes.
-- Jog: in Vinyl mode, holding the platter scratches; otherwise it bends the pitch while playing and scrubs while paused. Shift+jog searches fast. Shift+Vinyl toggles Slip.
+- Jog: holding the platter scratches, and Play starts at full speed straight away. Arrow keys on a focused jog, or A/S and K/L, bend the pitch. Shift+jog searches fast.
 - Pads: hot cues (Shift deletes, Shift+Hot Cue switches to 5–8), auto loops of 1/2/4/8 beats (Shift+Auto Loop switches to rolls), manual loop In/Out/Exit/½× (Shift doubles), and a sampler with built-in sounds (drop a file on a sampler pad to replace one).
 - FX: open them with the FX button by Browse (or F). Three effects per deck (Echo, Reverb, Flanger, Phaser). Shift+effect button picks another, Level sets the depth, Shift+Level sets the echo beats.
 - Mixer: 3-band EQ with kills, a bipolar filter, channel faders (Shift+fader starts and stops the deck), crossfader, Filter Fade, master level.

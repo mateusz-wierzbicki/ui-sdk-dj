@@ -50,6 +50,53 @@ function prepare(canvas: HTMLCanvasElement): Surface | null {
   return { context, width, height, ratio }
 }
 
+type Strip = {
+  waveform: Waveform
+  grid: BeatGrid | null
+  width: number
+  height: number
+  pxPerSecond: number
+  start: number
+  image: HTMLCanvasElement
+}
+
+const STRIP_SCREENS = 3
+const strips = new WeakMap<HTMLCanvasElement, Strip>()
+
+/** Draws a few screens of waveform and beat grid once, so each frame only slides it into place. */
+function renderStrip(waveform: Waveform, grid: BeatGrid | null, start: number, width: number, height: number, pxPerSecond: number, ratio: number) {
+  const image = document.createElement("canvas")
+  image.width = width
+  image.height = height
+  const context = image.getContext("2d")
+  if (!context) return image
+  const middle = height / 2
+  const timeAt = (x: number) => start + x / pxPerSecond
+
+  if (grid) {
+    const beat = 60 / grid.bpm
+    const first = Math.ceil((start - grid.offset) / beat)
+    const last = Math.floor((timeAt(width) - grid.offset) / beat)
+    for (let n = first; n <= last; n++) {
+      const x = Math.round((grid.offset + n * beat - start) * pxPerSecond)
+      const downbeat = ((n % 4) + 4) % 4 === 0
+      context.fillStyle = downbeat ? "rgb(255 255 255 / 0.28)" : "rgb(255 255 255 / 0.1)"
+      context.fillRect(x, 0, Math.max(1, ratio * (downbeat ? 1 : 0.75)), height)
+    }
+  }
+
+  const step = Math.max(1, Math.round(ratio))
+  for (let x = 0; x < width; x += step) {
+    const bin = Math.floor(timeAt(x) * waveform.binsPerSecond)
+    if (bin < 0 || bin >= waveform.peak.length) continue
+    const amplitude = waveform.peak[bin] * middle * 0.94
+    if (amplitude < 0.5) continue
+    context.fillStyle = bandColor(waveform.low[bin], waveform.mid[bin], waveform.high[bin], 1)
+    context.fillRect(x, middle - amplitude, step, amplitude * 2)
+  }
+  return image
+}
+
 /** The scrolling view: the playhead sits in the middle, the track moves under it. */
 function drawZoom(canvas: HTMLCanvasElement, waveform: Waveform | null, position: number, marks: Marks, seconds = 8) {
   const surface = prepare(canvas)
@@ -59,41 +106,44 @@ function drawZoom(canvas: HTMLCanvasElement, waveform: Waveform | null, position
   const center = width / 2
   const middle = height / 2
   const pxPerSecond = width / seconds
-  const timeAt = (x: number) => position + (x - center) / pxPerSecond
   const xAt = (time: number) => center + (time - position) * pxPerSecond
 
   context.fillStyle = "rgb(255 255 255 / 0.05)"
   context.fillRect(0, middle, width, Math.max(1, ratio * 0.5))
   if (!waveform) return
 
+  const viewStart = position - seconds / 2
+  let strip = strips.get(canvas)
+  const stripSeconds = seconds * STRIP_SCREENS
+  if (
+    !strip ||
+    strip.waveform !== waveform ||
+    strip.grid !== marks.grid ||
+    strip.height !== height ||
+    strip.pxPerSecond !== pxPerSecond ||
+    viewStart < strip.start ||
+    viewStart + seconds > strip.start + stripSeconds
+  ) {
+    const start = viewStart - seconds
+    strip = {
+      waveform,
+      grid: marks.grid,
+      width: Math.round(stripSeconds * pxPerSecond),
+      height,
+      pxPerSecond,
+      start,
+      image: renderStrip(waveform, marks.grid, start, Math.round(stripSeconds * pxPerSecond), height, pxPerSecond, ratio),
+    }
+    strips.set(canvas, strip)
+  }
+  context.drawImage(strip.image, Math.round((viewStart - strip.start) * pxPerSecond), 0, width, height, 0, 0, width, height)
+
+  context.fillStyle = "rgb(20 21 24 / 0.5)"
+  context.fillRect(0, 0, center, height)
+
   if (marks.loop.end > marks.loop.start) {
-    context.fillStyle = marks.loop.active ? "rgb(122 218 240 / 0.16)" : "rgb(255 255 255 / 0.05)"
+    context.fillStyle = marks.loop.active ? "rgb(122 218 240 / 0.18)" : "rgb(255 255 255 / 0.06)"
     context.fillRect(xAt(marks.loop.start), 0, (marks.loop.end - marks.loop.start) * pxPerSecond, height)
-  }
-
-  if (marks.grid) {
-    const beat = 60 / marks.grid.bpm
-    const first = Math.ceil((timeAt(0) - marks.grid.offset) / beat)
-    const last = Math.floor((timeAt(width) - marks.grid.offset) / beat)
-    for (let n = first; n <= last; n++) {
-      const x = Math.round(xAt(marks.grid.offset + n * beat))
-      const downbeat = ((n % 4) + 4) % 4 === 0
-      context.fillStyle = downbeat ? "rgb(255 255 255 / 0.28)" : "rgb(255 255 255 / 0.1)"
-      context.fillRect(x, 0, Math.max(1, ratio * (downbeat ? 1 : 0.75)), height)
-    }
-  }
-
-  {
-    const step = Math.max(1, Math.round(ratio))
-    for (let x = 0; x < width; x += step) {
-      const time = timeAt(x)
-      const bin = Math.floor(time * waveform.binsPerSecond)
-      if (bin < 0 || bin >= waveform.peak.length) continue
-      const amplitude = waveform.peak[bin] * middle * 0.94
-      if (amplitude < 0.5) continue
-      context.fillStyle = bandColor(waveform.low[bin], waveform.mid[bin], waveform.high[bin], x < center ? 0.35 : 1)
-      context.fillRect(x, middle - amplitude, step, amplitude * 2)
-    }
   }
 
   const marker = (time: number, color: string, label?: string) => {

@@ -27,4 +27,8 @@ document.head.append(
 
 HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
 
+Element.prototype.setPointerCapture = function () {}
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.releasePointerCapture = function () {}
+
 afterEach(cleanup)

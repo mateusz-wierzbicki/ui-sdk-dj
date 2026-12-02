@@ -8,6 +8,7 @@ type JogWheelOptions = {
   defaultValue?: number
   onValueChange?: (angle: number, details: ChangeDetails<JogWheelChangeReason>) => void
   onTouchChange?: (touched: boolean) => void
+  onTurn?: (degrees: number, reason: JogWheelChangeReason) => void
   disabled?: boolean
 }
 
@@ -26,6 +27,7 @@ const jogWheel = definePrimitive({
     defaultValue: "number",
     onValueChange: "callback",
     onTouchChange: "callback",
+    onTurn: "callback",
     disabled: "boolean",
   },
   controlled: ["value"],
@@ -43,8 +45,10 @@ const jogWheel = definePrimitive({
     let stop: (() => void) | undefined
     context.onDestroy(() => stop?.())
 
-    const turnBy = (degrees: number, details: { reason: JogWheelChangeReason; event?: Event }) =>
-      change("value", roundTo(wrap(context.store.get().value + degrees, 0, 360), 2), details)
+    const turnBy = (degrees: number, details: { reason: JogWheelChangeReason; event?: Event }) => {
+      context.options().onTurn?.(degrees, details.reason)
+      return change("value", roundTo(wrap(context.store.get().value + degrees, 0, 360), 2), details)
+    }
 
     const touch = (touched: boolean) => {
       context.store.set({ touched })

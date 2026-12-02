@@ -51,11 +51,19 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
 
   useEffect(() => {
     let frame = 0
+    let drawn = { position: Number.NaN, state: null as unknown, width: 0, height: 0 }
     const draw = () => {
       frame = requestAnimationFrame(draw)
       const current = stateRef.current
       const track = current.track
       const now = track ? position(deck) : 0
+      const zoom = zoomRef.current
+      const overview = overviewRef.current
+      if (!zoom || !overview) return
+      const width = zoom.offsetWidth
+      const height = zoom.offsetHeight
+      if (Math.abs(now - drawn.position) < 0.0005 && drawn.state === current && drawn.width === width && drawn.height === height) return
+      drawn = { position: now, state: current, width, height }
       const marks = {
         cuePoint: current.cuePoint,
         hotCues: current.hotCues,
@@ -63,13 +71,20 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
         grid: track?.grid ?? null,
         accent: ACCENT[deck],
       }
-      if (zoomRef.current) drawZoom(zoomRef.current, track?.waveform ?? null, now, marks)
-      if (overviewRef.current) drawOverview(overviewRef.current, track?.waveform ?? null, now, track?.duration ?? 0, marks)
+      drawZoom(zoom, track?.waveform ?? null, now, marks)
+      drawOverview(overview, track?.waveform ?? null, now, track?.duration ?? 0, marks)
       if (elapsedRef.current) elapsedRef.current.textContent = formatTime(now)
       if (remainingRef.current) remainingRef.current.textContent = `−${formatTime((track?.duration ?? 0) - now)}`
     }
+    const redraw = () => {
+      drawn = { ...drawn, width: 0 }
+    }
+    window.addEventListener("resize", redraw)
     draw()
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("resize", redraw)
+    }
   }, [deck])
 
   const track = state.track
@@ -118,7 +133,6 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
         </span>
         <span className="display-pill" data-on={state.keylock ? "" : undefined}>Key</span>
         <span className="display-pill" data-on={state.sync ? "" : undefined}>Sync</span>
-        <span className="display-pill" data-on={state.slip ? "" : undefined}>Slip</span>
         <span className="display-pill" data-on={state.loop.active ? "" : undefined}>
           Loop {state.loop.active && state.loop.beats ? formatBeats(state.loop.beats) : ""}
         </span>

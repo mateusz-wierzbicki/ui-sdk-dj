@@ -4,8 +4,10 @@ type Deck = 1 | 2
 
 type ShiftState = {
   held: Record<Deck, boolean>
+  latched: Record<Deck, boolean>
   keyboard: boolean
   setHeld: (deck: Deck, held: boolean) => void
+  setLatched: (deck: Deck, latched: boolean) => void
 }
 
 const ShiftContext = createContext<ShiftState | null>(null)
@@ -17,8 +19,9 @@ function useShift() {
 }
 
 function useShifted(deck?: Deck) {
-  const { held, keyboard } = useShift()
-  return keyboard || (deck ? held[deck] : held[1] || held[2])
+  const { held, latched, keyboard } = useShift()
+  const on = (d: Deck) => held[d] || latched[d]
+  return keyboard || (deck ? on(deck) : on(1) || on(2))
 }
 
 export { ShiftContext, useShift, useShifted, type Deck, type ShiftState }

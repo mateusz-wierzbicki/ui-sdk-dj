@@ -105,39 +105,61 @@ const builders: Record<FxType, (context: AudioContext) => Effect> = {
   Phaser: createPhaser,
 }
 
+const TAIL_SECONDS = 6
+
+/** An effect only exists while it's on, plus long enough for its tail to ring out. */
 class FxSlot {
   readonly send: GainNode
-  private effect: Effect
+  private effect: Effect | null = null
+  private type: FxType
+  private seconds = 0.5
   private on = false
   private level = 0
+  private teardown = 0
   private context: AudioContext
+  private input: AudioNode
   private output: AudioNode
 
   constructor(context: AudioContext, input: AudioNode, output: AudioNode, type: FxType) {
     this.context = context
+    this.input = input
     this.output = output
+    this.type = type
     this.send = context.createGain()
     this.send.gain.value = 0
-    input.connect(this.send)
-    this.effect = this.build(type)
   }
 
-  private build(type: FxType) {
-    const effect = builders[type](this.context)
+  private build() {
+    if (this.effect) return
+    const effect = builders[this.type](this.context)
+    effect.setTempo?.(this.seconds)
+    this.input.connect(this.send)
     this.send.connect(effect.input)
     effect.output.connect(this.output)
-    return effect
+    this.effect = effect
+  }
+
+  private dispose() {
+    if (!this.effect) return
+    this.input.disconnect(this.send)
+    this.send.disconnect()
+    this.effect.dispose()
+    this.effect = null
   }
 
   setType(type: FxType, seconds: number) {
-    this.send.disconnect()
-    this.effect.dispose()
-    this.effect = this.build(type)
-    this.effect.setTempo?.(seconds)
+    this.type = type
+    this.seconds = seconds
+    if (!this.effect) return
+    this.dispose()
+    this.build()
   }
 
   setOn(on: boolean) {
     this.on = on
+    window.clearTimeout(this.teardown)
+    if (on) this.build()
+    else this.teardown = window.setTimeout(() => this.dispose(), TAIL_SECONDS * 1000)
     this.apply()
   }
 
@@ -147,7 +169,8 @@ class FxSlot {
   }
 
   setTempo(seconds: number) {
-    this.effect.setTempo?.(seconds)
+    this.seconds = seconds
+    this.effect?.setTempo?.(seconds)
   }
 
   private apply() {

@@ -13,21 +13,18 @@ import {
   setKeylock,
   setPadMode,
   setPitch,
-  setVinyl,
   togglePlay,
-  toggleSlip,
   useDj,
   type DeckIndex,
   type DeckState,
   type PadMode,
 } from "../state/dj-store"
 import { Fader } from "./fader"
-import { HoldButton } from "./hold-button"
 import { JogWheel } from "./jog-wheel"
 import { MomentaryButton } from "./momentary-button"
-import { ShiftLabel } from "./shift"
+import { ShiftButton, ShiftLabel } from "./shift"
 import { DECK_KEYS } from "./shortcuts"
-import { useShift, useShifted, type Deck as DeckNumber } from "./shift-state"
+import { useShifted, type Deck as DeckNumber } from "./shift-state"
 
 const modes: { value: PadMode; label: string; sub: string; shift: string }[] = [
   { value: "hot-cue", label: "Hot cue", sub: "In", shift: "Hotcue 5-8" },
@@ -75,7 +72,6 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
   const index = (deck - 1) as DeckIndex
   const state = useDj((store) => store.decks[index])
   const samplerNames = useDj((store) => store.samplerNames)
-  const { setHeld, held } = useShift()
   const shift = useShifted(deck)
   const keys = DECK_KEYS[index]
 
@@ -114,21 +110,6 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
             }}
           />
           <ShiftLabel deck={deck}>Tempo range</ShiftLabel>
-        </div>
-        <div className="rail-button">
-          <span className="print">Vinyl</span>
-          <Toggle
-            className="led-button"
-            aria-label={`Deck ${deck} vinyl mode`}
-            pressed={state.vinyl}
-            onPressedChange={(pressed, details) => {
-              if (shift) {
-                details.cancel()
-                toggleSlip(index)
-              } else setVinyl(index, pressed)
-            }}
-          />
-          <ShiftLabel deck={deck}>Slip</ShiftLabel>
         </div>
         <div className="rail-spacer" />
         {side === "right" ? (
@@ -252,20 +233,14 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
                 <ShiftLabel deck={deck}>Off</ShiftLabel>
               </span>
             </Toggle>
-            <HoldButton
-              className="transport-button"
-              data-kind="shift"
-              aria-label={`Deck ${deck} shift`}
-              held={held[deck]}
-              onHeldChange={(next) => setHeld(deck, next)}
-            >
+            <ShiftButton className="transport-button" deck={deck} aria-label={`Deck ${deck} shift`}>
               <span className="transport-tag" aria-hidden>
                 Shift
               </span>
               <kbd className="keycap" aria-hidden>
                 ⇧
               </kbd>
-            </HoldButton>
+            </ShiftButton>
           </div>
         </div>
       </div>

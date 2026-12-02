@@ -39,7 +39,7 @@ function ShortcutsDialog() {
           </DialogClose>
         </header>
         <DialogDescription className="shortcuts-description">
-          The key for each control is printed on it. Hold Shift with any key for the control's second function, shown in the small colored labels.
+          The key for each control is printed on it. The small colored labels are each control's second function: hold the Shift key while you press, or tap a deck's SHIFT button and then use the control.
         </DialogDescription>
         <div className="shortcuts-grid">
           {DECK_KEYS.map((keys, deck) => (

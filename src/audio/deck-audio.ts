@@ -14,6 +14,7 @@ type PlayerReport = {
 type StretchNode = AudioNode & {
   schedule: (change: Record<string, number | boolean>) => void
   start: (when?: number) => void
+  stop: (when?: number) => void
   latency: () => number | Promise<number>
 }
 
@@ -40,8 +41,9 @@ class DeckAudio {
   private keyedActive = false
   private lastSemitones = 0
   private stretchLatency = 0
+  private stretchStop = 0
+  private duration = 0
   private scratching = false
-  buffer: AudioBuffer | null = null
   report: PlayerReport = { position: 0, rate: 0, playing: false, slipPosition: null, time: 0, ended: false }
   onReport: ((report: PlayerReport) => void) | null = null
 
@@ -97,9 +99,7 @@ class DeckAudio {
     this.player.connect(this.dry)
     try {
       this.stretch = (await SignalsmithStretch(this.context)) as unknown as StretchNode
-      this.player.connect(this.stretch)
       this.stretch.connect(this.keyed)
-      this.stretch.start()
       const latency = Number(await this.stretch.latency())
       this.stretchLatency = Number.isFinite(latency) && latency > 0 ? latency : 0
     } catch {
@@ -112,7 +112,7 @@ class DeckAudio {
   }
 
   load(buffer: AudioBuffer) {
-    this.buffer = buffer
+    this.duration = buffer.duration
     const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i).slice())
     this.post({ type: "load", channels }, channels.map((channel) => channel.buffer))
     this.report = { position: 0, rate: 0, playing: false, slipPosition: null, time: this.context.currentTime, ended: false }
@@ -127,7 +127,7 @@ class DeckAudio {
   }
 
   seek(position: number) {
-    const duration = this.buffer?.duration ?? 0
+    const duration = this.duration
     const clamped = Math.min(Math.max(0, position), Math.max(0, duration - 0.001))
     this.post({ type: "seek", position: clamped })
     this.report = { ...this.report, position: clamped, time: this.context.currentTime }
@@ -163,8 +163,24 @@ class DeckAudio {
     this.post({ type: "slip", active, release })
   }
 
+  /** The stretcher is heavy, so it only runs, and only gets input, while key lock is on. */
   setKeylock(on: boolean) {
+    if (on === this.keylock) return
     this.keylock = on
+    window.clearTimeout(this.stretchStop)
+    if (this.stretch && this.player) {
+      if (on) {
+        this.player.connect(this.stretch)
+        this.stretch.start()
+        this.lastSemitones = Number.NaN
+      } else {
+        const { player, stretch } = this
+        this.stretchStop = window.setTimeout(() => {
+          stretch.stop()
+          player.disconnect(stretch)
+        }, 80)
+      }
+    }
     this.updateKeylock()
   }
 
@@ -175,7 +191,7 @@ class DeckAudio {
     const wanted = this.keylock && !this.scratching && rate > 0.5 && rate < 2
     if (wanted) {
       const semitones = keylockSemitones(rate)
-      if (Math.abs(semitones - this.lastSemitones) > 0.01) {
+      if (!(Math.abs(semitones - this.lastSemitones) <= 0.01)) {
         this.stretch.schedule({ semitones })
         this.lastSemitones = semitones
       }
@@ -191,7 +207,7 @@ class DeckAudio {
   /** Where the listener is now, accounting for output latency and the key lock delay. */
   position(now = this.context.currentTime) {
     const { position, rate, time } = this.report
-    const duration = this.buffer?.duration ?? 0
+    const duration = this.duration
     const latency = (this.context.outputLatency || 0) + (this.context.baseLatency || 0) + (this.keyedActive ? this.stretchLatency : 0)
     const extrapolated = position + rate * Math.max(0, now - time) - rate * latency
     if (!Number.isFinite(extrapolated)) return Math.min(Math.max(0, position), duration)

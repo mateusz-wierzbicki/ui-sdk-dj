@@ -49,8 +49,6 @@ type DeckState = {
   samplerBank: 0 | 1
   samplesPlaying: boolean[]
   keylock: boolean
-  vinyl: boolean
-  slip: boolean
   sync: boolean
   tempoRange: TempoRange
   pitch: number
@@ -96,8 +94,7 @@ const DEFAULT_FX: FxType[][] = [
 ]
 const AUTO_LOOP_BEATS = [1, 2, 4, 8]
 const ROLL_BEATS = [0.125, 0.25, 0.5, 1]
-const VINYL_MOTOR = 0.32
-const DIGITAL_MOTOR = 0.004
+const MOTOR_SECONDS = 0.004
 
 function initialDeck(index: DeckIndex): DeckState {
   return {
@@ -116,8 +113,6 @@ function initialDeck(index: DeckIndex): DeckState {
     samplerBank: 0,
     samplesPlaying: [false, false, false, false],
     keylock: false,
-    vinyl: false,
-    slip: false,
     sync: false,
     tempoRange: 0.1,
     pitch: 0,
@@ -224,7 +219,7 @@ async function loadTrack(deck: DeckIndex, libraryId: string) {
     node.setScratch(false)
     node.load(buffer)
     node.setTempo(1)
-    node.setMotor(getDeck(deck).vinyl ? VINYL_MOTOR : DIGITAL_MOTOR)
+    node.setMotor(MOTOR_SECONDS)
     updateDeck(deck, {
       track: {
         id: entry.id,
@@ -435,15 +430,6 @@ function setKeylock(deck: DeckIndex, on: boolean) {
   deckAudio(deck)?.setKeylock(on)
 }
 
-function setVinyl(deck: DeckIndex, on: boolean) {
-  updateDeck(deck, { vinyl: on })
-  deckAudio(deck)?.setMotor(on ? VINYL_MOTOR : DIGITAL_MOTOR)
-}
-
-function toggleSlip(deck: DeckIndex) {
-  updateDeck(deck, (state) => ({ slip: !state.slip }))
-}
-
 /* ---------- jog wheel ---------- */
 
 const bendTimers: [number, number] = [0, 0]
@@ -454,13 +440,11 @@ function jogTouch(deck: DeckIndex, touched: boolean) {
   const audio = deckAudio(deck)
   if (!state.track || !audio) return
   wakeAudio()
-  if (touched && (state.vinyl || !state.playing)) {
-    if (state.slip && state.playing) audio.setSlip(true)
+  if (touched) {
     audio.setScratch(true)
     jogScratching[deck] = true
-  } else if (!touched && jogScratching[deck]) {
+  } else if (jogScratching[deck]) {
     audio.setScratch(false)
-    if (state.slip) audio.setSlip(false)
     jogScratching[deck] = false
   }
 }
@@ -781,14 +765,12 @@ export {
   seekTo,
   setPitch,
   setSamplerFile,
-  setVinyl,
   toggleFx,
   cyclePanel,
   setPanel,
   setShortcutsOpen,
   toggleFxPanel,
   togglePlay,
-  toggleSlip,
   useDj,
   wakeAudio,
   type DeckIndex,
