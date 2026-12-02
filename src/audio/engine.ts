@@ -75,7 +75,8 @@ class AudioEngine {
   }
 
   resume() {
-    if (this.context.state === "suspended") void this.context.resume()
+    const activated = navigator.userActivation?.hasBeenActive ?? true
+    if (this.context.state === "suspended" && activated) void this.context.resume()
   }
 
   setCrossfader(value: number) {

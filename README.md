@@ -25,6 +25,8 @@ Live at https://ui-sdk-dj.vercel.app. Desktop only: the console renders at 1600�
 
 ## Playing music
 
+The app opens with two tracks ready: **UI SDK DJ** on deck A and **Build In Motion** on deck B (both in `public/tracks`). Press Q or P to start.
+
 Drop MP3s (or WAV, M4A, OGG, FLAC) on a deck to load them there, or anywhere else to add them to the library. Press **A** or **B** on a library row, turn Browse and press Load ◀ or ▶, or drag a row onto a deck. Files stay in your browser.
 
 Keyboard: every control prints its key on it, and **?** lists them all.

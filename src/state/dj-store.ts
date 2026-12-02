@@ -266,6 +266,38 @@ async function loadFiles(deck: DeckIndex, files: File[]) {
   if (added[0]) await loadTrack(deck, added[0].id)
 }
 
+const STARTER_TRACKS: { deck: DeckIndex; path: string; name: string }[] = [
+  { deck: 0, path: "tracks/ui-sdk-dj.mp3", name: "UI SDK DJ.mp3" },
+  { deck: 1, path: "tracks/build-in-motion.mp3", name: "Build In Motion.mp3" },
+]
+
+let startersRequested = false
+
+/** Puts the bundled tracks on the decks when the app opens, unless a deck already has something. */
+async function loadStarterTracks() {
+  if (startersRequested || !engine()) return
+  startersRequested = true
+  const files = await Promise.all(
+    STARTER_TRACKS.map(async ({ path, name }) => {
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}${path}`)
+        if (!response.ok) return null
+        return new File([await response.blob()], name, { type: "audio/mpeg" })
+      } catch {
+        return null
+      }
+    }),
+  )
+  const loads: Promise<void>[] = []
+  for (const [index, file] of files.entries()) {
+    if (!file) continue
+    const [entry] = await addToLibrary([file])
+    const { deck } = STARTER_TRACKS[index]
+    if (entry && !getDeck(deck).track && !getDeck(deck).loading) loads.push(loadTrack(deck, entry.id))
+  }
+  await Promise.all(loads)
+}
+
 function loadSelected(deck: DeckIndex) {
   const { library, selected } = useDj.getState()
   const entry = library[selected]
@@ -718,6 +750,7 @@ export {
   jogTurn,
   loadFiles,
   loadSelected,
+  loadStarterTracks,
   loadTrack,
   padDown,
   padUp,

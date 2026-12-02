@@ -6,7 +6,7 @@ import { ShiftProvider } from "./components/shift"
 import { useKeyboardShortcuts } from "./components/shortcuts"
 import { ShortcutsDialog } from "./components/shortcuts-dialog"
 import { useStage } from "./hooks/use-stage"
-import { addToLibrary, loadFiles, loadTrack, setSamplerFile, wakeAudio, type DeckIndex } from "./state/dj-store"
+import { addToLibrary, loadFiles, loadStarterTracks, loadTrack, setSamplerFile, wakeAudio, type DeckIndex } from "./state/dj-store"
 
 const DROP_TARGETS = "[data-sample-slot], [data-drop-deck], [data-drop-library]"
 const TRACK_TYPE = "application/x-dj-track"
@@ -19,6 +19,10 @@ function App() {
   const stage = useStage()
   const highlighted = useRef<HTMLElement | null>(null)
   useKeyboardShortcuts()
+
+  useEffect(() => {
+    void loadStarterTracks()
+  }, [])
 
   useEffect(() => {
     const wake = () => wakeAudio()
