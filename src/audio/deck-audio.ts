@@ -14,7 +14,7 @@ type PlayerReport = {
 type StretchNode = AudioNode & {
   schedule: (change: Record<string, number | boolean>) => void
   start: (when?: number) => void
-  latency: () => number
+  latency: () => number | Promise<number>
 }
 
 type PlayerMessage = Record<string, unknown> & { type: string }
@@ -39,6 +39,7 @@ class DeckAudio {
   private keylock = false
   private keyedActive = false
   private lastSemitones = 0
+  private stretchLatency = 0
   private scratching = false
   buffer: AudioBuffer | null = null
   report: PlayerReport = { position: 0, rate: 0, playing: false, slipPosition: null, time: 0, ended: false }
@@ -99,6 +100,8 @@ class DeckAudio {
       this.player.connect(this.stretch)
       this.stretch.connect(this.keyed)
       this.stretch.start()
+      const latency = Number(await this.stretch.latency())
+      this.stretchLatency = Number.isFinite(latency) && latency > 0 ? latency : 0
     } catch {
       this.stretch = null
     }
@@ -189,8 +192,9 @@ class DeckAudio {
   position(now = this.context.currentTime) {
     const { position, rate, time } = this.report
     const duration = this.buffer?.duration ?? 0
-    const latency = (this.context.outputLatency || 0) + (this.context.baseLatency || 0) + (this.keyedActive && this.stretch ? this.stretch.latency() : 0)
+    const latency = (this.context.outputLatency || 0) + (this.context.baseLatency || 0) + (this.keyedActive ? this.stretchLatency : 0)
     const extrapolated = position + rate * Math.max(0, now - time) - rate * latency
+    if (!Number.isFinite(extrapolated)) return Math.min(Math.max(0, position), duration)
     return Math.min(Math.max(0, extrapolated), duration)
   }
 

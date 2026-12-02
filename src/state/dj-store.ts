@@ -116,7 +116,7 @@ function initialDeck(index: DeckIndex): DeckState {
     samplerBank: 0,
     samplesPlaying: [false, false, false, false],
     keylock: false,
-    vinyl: true,
+    vinyl: false,
     slip: false,
     sync: false,
     tempoRange: 0.1,
@@ -392,6 +392,13 @@ function togglePlay(deck: DeckIndex) {
   }
   if (state.playing) pause(deck)
   else play(deck)
+}
+
+function seekTo(deck: DeckIndex, seconds: number) {
+  const audio = deckAudio(deck)
+  if (!getDeck(deck).track || !audio) return
+  wakeAudio()
+  audio.seek(seconds)
 }
 
 function cueDown(deck: DeckIndex, shift: boolean) {
@@ -771,6 +778,7 @@ export {
   setKeylock,
   setMaster,
   setPadMode,
+  seekTo,
   setPitch,
   setSamplerFile,
   setVinyl,

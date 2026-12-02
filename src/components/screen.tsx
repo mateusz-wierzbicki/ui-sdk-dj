@@ -14,6 +14,7 @@ import {
   loadTrack,
   position,
   refreshOutputDevices,
+  seekTo,
   setHeadphoneDevice,
   setPanel,
   setShortcutsOpen,
@@ -92,7 +93,22 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
         </span>
       </header>
       <canvas ref={zoomRef} className="display-zoom" aria-hidden />
-      <canvas ref={overviewRef} className="display-overview" aria-hidden />
+      <canvas
+        ref={overviewRef}
+        className="display-overview"
+        aria-hidden
+        data-seekable={track ? "" : undefined}
+        onPointerDown={(event) => {
+          if (!track || event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          seekFromPointer(deck, event.currentTarget, event.clientX, track.duration)
+        }}
+        onPointerMove={(event) => {
+          if (track && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            seekFromPointer(deck, event.currentTarget, event.clientX, track.duration)
+          }
+        }}
+      />
       <footer className="display-status">
         <span className="display-time" ref={elapsedRef}>0:00.0</span>
         <span className="display-time display-time-dim" ref={remainingRef}>−0:00.0</span>
@@ -112,6 +128,12 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
       </footer>
     </section>
   )
+}
+
+function seekFromPointer(deck: DeckIndex, canvas: HTMLCanvasElement, clientX: number, duration: number) {
+  const box = canvas.getBoundingClientRect()
+  const fraction = Math.min(1, Math.max(0, (clientX - box.left) / box.width))
+  seekTo(deck, fraction * duration)
 }
 
 function formatBeats(beats: number) {

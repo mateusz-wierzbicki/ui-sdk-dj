@@ -50,3 +50,20 @@ Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shif
 - Headphones: press Back (or the gear) to choose a second output device for CUE. Chrome and Edge only.
 
 Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [web-audio-beat-detector](https://www.npmjs.com/package/web-audio-beat-detector) for BPM, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
+
+## AI agents
+
+The app runs UI SDK's agent bridge (`src/agent.ts`) and offers its three tools, `snapshot`, `query` and `act`, to browsers that support WebMCP. An agent reads every control by name and changes it directly, without screenshots or clicks.
+
+In a WebMCP-capable AI browser (for example the ChatGPT desktop app's built-in browser with Site tools turned on), open the site and try:
+
+```text
+Use the page's snapshot tool and tell me what's loaded on each deck.
+```
+
+```text
+Use the page's act tool to start deck A, sync deck B to it, start deck B,
+then move the Crossfader from 0 to 100 in steps of 10.
+```
+
+In any browser's console, `agent.snapshot()` lists the controls, and `await agent.act({ steps: [{ ref: "Deck 1 play or pause", action: "setPressed", args: [true] }] })` presses Play on deck A.

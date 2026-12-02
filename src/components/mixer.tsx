@@ -163,9 +163,9 @@ function Channel({ deck }: { deck: Deck }) {
   const cue = useDj((store) => store.decks[index].headphoneCue)
   return (
     <div className="channel" data-deck={deck}>
-      <Knob label="Hi" aria-label={`Channel ${deck} high`} size="sm" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "high", value)} />
-      <Knob label="Mid" aria-label={`Channel ${deck} mid`} size="sm" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "mid", value)} />
-      <Knob label="Low" aria-label={`Channel ${deck} low`} size="sm" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "low", value)} />
+      <Knob label="Hi" aria-label={`Channel ${deck} high`} size="md" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "high", value)} />
+      <Knob label="Mid" aria-label={`Channel ${deck} mid`} size="md" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "mid", value)} />
+      <Knob label="Low" aria-label={`Channel ${deck} low`} size="md" bipolar center={50} defaultValue={50} ends={["Min", "Max"]} onValueChange={(value) => setEq(index, "low", value)} />
       <Knob
         label="Filter"
         aria-label={`Channel ${deck} filter`}
