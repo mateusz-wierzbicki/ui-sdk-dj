@@ -103,12 +103,20 @@ function doubleLoop(loop: Loop, duration: number): Loop {
 
 type DeckClock = { grid: BeatGrid; position: number; rate: number }
 
-/** Tempo a deck must play at to match another, allowing half or double time. */
-function matchedRate(own: BeatGrid, targetBpm: number) {
-  let rate = targetBpm / own.bpm
-  if (rate > 1.5) rate /= 2
-  if (rate < 0.67) rate *= 2
-  return clamp(rate, 0.5, 2)
+const TIME_FACTORS = [1, 0.5, 2] as const
+
+/** Same, half or double time: whichever needs the smallest tempo change to match. */
+function matchFactor(own: BeatGrid, targetBpm: number) {
+  let best: number = TIME_FACTORS[0]
+  for (const factor of TIME_FACTORS) {
+    if (Math.abs(Math.log2((targetBpm * factor) / own.bpm)) < Math.abs(Math.log2((targetBpm * best) / own.bpm))) best = factor
+  }
+  return best
+}
+
+/** Tempo a deck must play at to match another, at a fixed same, half or double time factor. */
+function matchedRate(own: BeatGrid, targetBpm: number, factor = matchFactor(own, targetBpm)) {
+  return clamp((targetBpm * factor) / own.bpm, 0.5, 2)
 }
 
 /**
@@ -179,6 +187,7 @@ export {
   keylockSemitones,
   masterGain,
   nextTempoRange,
+  matchFactor,
   matchedRate,
   pitchToRate,
   rangeFor,

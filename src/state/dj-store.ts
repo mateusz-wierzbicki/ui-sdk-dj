@@ -7,6 +7,7 @@ import {
   doubleLoop,
   halveLoop,
   jogDegreesToSeconds,
+  matchFactor,
   matchedRate,
   nextTempoRange,
   pitchToRate,
@@ -316,10 +317,12 @@ function effectiveBpm(deck: DeckIndex) {
   return state.track?.grid ? state.track.grid.bpm * state.rate : null
 }
 
+const syncFactor: [number, number] = [1, 1]
+
 function syncedRate(deck: DeckIndex) {
   const own = getDeck(deck).track?.grid
   const target = effectiveBpm(other(deck))
-  return own && target ? matchedRate(own, target) : null
+  return own && target ? matchedRate(own, target, syncFactor[deck]) : null
 }
 
 /** Shows a rate on a deck's tempo slider, widening the range if the slider can't reach it. */
@@ -395,6 +398,7 @@ function pressSync(deck: DeckIndex, shift: boolean) {
   if (!getDeck(deck).track?.grid || !getDeck(other(deck)).track?.grid) return
   updateDeck(other(deck), { sync: false })
   deckAudio(other(deck))?.setTrim(0)
+  syncFactor[deck] = matchFactor(getDeck(deck).track!.grid!, effectiveBpm(other(deck))!)
   updateDeck(deck, { sync: true })
   applyRate(deck)
   if (getDeck(other(deck)).playing) alignToLeader(deck, getDeck(deck).playing ? 1 : 4)

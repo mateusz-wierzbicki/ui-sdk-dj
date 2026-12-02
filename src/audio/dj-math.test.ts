@@ -11,6 +11,7 @@ import {
   jogDegreesToSeconds,
   keylockSemitones,
   nextTempoRange,
+  matchFactor,
   matchedRate,
   pitchToRate,
   rangeFor,
@@ -88,6 +89,13 @@ test("half-time decks lock on the slower beat", () => {
   expect(matchedRate(half.grid, 140)).toBe(1)
   const moved = { ...half, position: half.position + syncOffset(leader, half) }
   expect(Math.abs(syncOffset(leader, moved))).toBeLessThan(1e-9)
+})
+
+test("sync picks same, half or double time by the smallest change", () => {
+  expect(matchFactor({ bpm: 92, offset: 0 }, 140)).toBe(0.5)
+  expect(matchFactor({ bpm: 124, offset: 0 }, 128)).toBe(1)
+  expect(matchFactor({ bpm: 174, offset: 0 }, 86)).toBe(2)
+  expect(matchedRate({ bpm: 92, offset: 0 }, 137.2, 0.5)).toBeCloseTo(0.7457, 3)
 })
 
 test("tempo range widens to fit a synced rate", () => {
