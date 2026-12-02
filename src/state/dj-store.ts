@@ -85,6 +85,7 @@ type DjState = {
   samplerNames: string[][]
   panel: Panel
   shortcutsOpen: boolean
+  demo: { running: boolean; step: string }
 }
 
 const NO_LOOP: LoopState = { active: false, start: 0, end: 0, beats: null, roll: false }
@@ -137,7 +138,10 @@ const useDj = create<DjState>(() => ({
   samplerNames: SAMPLE_BANKS.map((bank) => bank.map((sample) => sample.name)),
   panel: "library",
   shortcutsOpen: false,
+  demo: { running: false, step: "" },
 }))
+
+if (import.meta.env.DEV) Object.assign(window, { __djStore: useDj })
 
 const engine = () => getEngine(DEFAULT_FX)
 const deckAudio = (deck: DeckIndex) => engine()?.decks[deck] ?? null
@@ -744,6 +748,8 @@ export {
   loadStarterTracks,
   loadTrack,
   padDown,
+  pause,
+  play,
   padUp,
   position,
   pressSync,

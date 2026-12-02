@@ -22,6 +22,7 @@ import {
   type DeckIndex,
   type Panel,
 } from "../state/dj-store"
+import { startDemoMix, stopDemoMix } from "../demo/demo-mix"
 import { FxPanel } from "./fx-panel"
 import { GLOBAL_KEYS } from "./shortcuts"
 import { drawOverview, drawZoom } from "./waveform"
@@ -157,6 +158,8 @@ function formatBeats(beats: number) {
 function CenterPanel() {
   const panel = useDj((store) => store.panel)
   const count = useDj((store) => store.library.length)
+  const demo = useDj((store) => store.demo)
+  const demoReady = useDj((store) => store.decks.every((deck) => deck.track?.grid))
   const inputRef = useRef<HTMLInputElement>(null)
 
   const onFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -180,6 +183,14 @@ function CenterPanel() {
             </TabsTab>
           </TabsList>
           <span className="library-actions">
+            <Button
+              className="screen-button screen-button-text demo-button"
+              data-running={demo.running ? "" : undefined}
+              disabled={!demo.running && !demoReady}
+              onClick={() => (demo.running ? stopDemoMix() : void startDemoMix())}
+            >
+              {demo.running ? "Stop" : "Demo mix"}
+            </Button>
             <Button className="screen-button" aria-label="Add tracks" onClick={() => inputRef.current?.click()}>
               <HugeiconsIcon icon={Add01Icon} strokeWidth={2.2} aria-hidden />
             </Button>
@@ -199,6 +210,12 @@ function CenterPanel() {
           <AudioSetup />
         </TabsPanel>
       </Tabs>
+      {demo.running ? (
+        <p className="demo-status" role="status">
+          <span className="demo-dot" aria-hidden />
+          {demo.step}
+        </p>
+      ) : null}
     </section>
   )
 }

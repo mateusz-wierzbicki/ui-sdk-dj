@@ -51,6 +51,10 @@ Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shif
 
 Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [web-audio-beat-detector](https://www.npmjs.com/package/web-audio-beat-detector) for BPM, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
 
+## Demo mix
+
+Press **Demo mix** above the library to watch a short routine on the two loaded tracks: a filtered intro, a one-beat loop, a beat-matched blend with a bass swap, an echo-out, an air horn and a loop build. Every move goes through the agent bridge below, timed to the beat grid. Press Stop to end it.
+
 ## AI agents
 
 The app runs UI SDK's agent bridge (`src/agent.ts`) and offers its three tools, `snapshot`, `query` and `act`, to browsers that support WebMCP. An agent reads every control by name and changes it directly, without screenshots or clicks.
