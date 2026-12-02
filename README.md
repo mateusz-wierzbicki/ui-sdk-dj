@@ -1,6 +1,6 @@
-# dj-console
+# UI SDK DJ
 
-A two-deck DJ controller UI, styled with the "next" design system from DS Manager. Every control moves and keeps its own state. There is no audio engine yet.
+A two-deck DJ controller that runs in the browser, styled with the "next" design system from DS Manager. Drop in MP3s and mix them: play, cue, sync, scratch, loop, add effects and blend with EQ, filter and crossfader.
 
 Built with Vite, React 19, Tailwind v4 and [UI SDK](https://ui-sdk.dev) `0.1.0-beta.23`, pinned exactly because it's in beta.
 
@@ -21,7 +21,7 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - `src/styles/index.css` holds a snapshot of next's dark tokens (DS Manager version 85). `src/styles/console.css` styles the hardware.
 - The `ui-sdk` agent skill is installed in `.agents/skills/ui-sdk`, symlinked from `.claude/skills`.
 
-Desktop only: the console renders at 1600×960 and scales to fit the window.
+Live at https://ui-sdk-dj.vercel.app. Desktop only: the console renders at 1600×960 and scales to fit the window.
 
 ## Playing music
 
