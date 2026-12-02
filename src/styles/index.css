@@ -1,0 +1,85 @@
+@layer ui-sdk;
+@import "tailwindcss";
+@import "./console.css";
+
+/* Snapshot of the "next" system's dark theme from DS Manager (version 85). */
+:root {
+  --background: oklch(0.2301 0.0025 247.933);
+  --foreground: oklch(0.9 0.004 265);
+  --card: oklch(0.255 0.003 265);
+  --card-foreground: oklch(0.9 0.004 265);
+  --popover: oklch(0.275 0.003 265);
+  --primary: oklch(0.8 0.085 268);
+  --primary-foreground: oklch(0.22 0.025 268);
+  --primary-edge: oklch(0.62 0.1 268);
+  --secondary: oklch(0.31 0.003 265);
+  --muted: oklch(0.2348 0.0041 264.489);
+  --muted-foreground: oklch(0.75 0.006 265);
+  --accent: oklch(0.385 0.004 265);
+  --destructive: oklch(0.74 0.14 20);
+  --border: oklch(1 0 0 / 7%);
+  --input: oklch(0.205 0.003 265);
+  --ring: oklch(0.8 0.085 268);
+  --field: oklch(0.225 0.003 265);
+  --well: oklch(0.225 0.003 265);
+  --thumb: oklch(0.96 0.012 90);
+  --thumb-off: oklch(0.6 0.004 265);
+  --chart-1: oklch(0.86 0.1 210);
+  --chart-2: oklch(0.84 0.11 335);
+  --chart-3: oklch(0.9 0.13 95);
+  --chart-4: oklch(0.8 0.085 268);
+  --chart-5: oklch(0.8 0.1 300);
+
+  --card-gradient: linear-gradient(180deg, oklch(0.315 0.003 265) 0%, oklch(0.235 0.003 265) 100%);
+  --popover-gradient: linear-gradient(180deg, oklch(0.33 0.003 265) 0%, oklch(0.255 0.003 265) 100%);
+  --primary-gradient: linear-gradient(180deg, oklch(0.86 0.075 268) 0%, oklch(0.74 0.095 268) 100%);
+  --key-gradient: linear-gradient(180deg, oklch(0.39 0.003 265) 0%, oklch(0.3 0.003 265) 100%);
+  --outline-gradient: linear-gradient(180deg, oklch(0.3 0.003 265) 0%, oklch(0.245 0.003 265) 100%);
+  --spectrum: var(--chart-1), var(--chart-2), var(--chart-3);
+
+  --radius: 0.625rem;
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-thumb: var(--thumb);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-5: var(--chart-5);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --radius-lg: var(--radius);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 40%, oklch(0.26 0.004 265), transparent 70%),
+    var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
