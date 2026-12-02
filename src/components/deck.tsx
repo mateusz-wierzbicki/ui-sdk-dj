@@ -90,7 +90,7 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
               min={-100}
               max={100}
               step={0.5}
-              defaultValue={0}
+              value={Math.round(state.pitch * 200) / 2}
               onValueChange={(value) => setPitch(index, value / 100)}
             />
             {side === "right" ? <TempoMarks /> : null}

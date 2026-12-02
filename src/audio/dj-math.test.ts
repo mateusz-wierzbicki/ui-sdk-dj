@@ -1,7 +1,6 @@
 import { expect, test } from "vitest"
 import {
   beatLoop,
-  beatPhase,
   crossfaderGains,
   eqGainDb,
   filterCutoffs,
@@ -12,8 +11,10 @@ import {
   jogDegreesToSeconds,
   keylockSemitones,
   nextTempoRange,
-  phaseCorrection,
+  matchedRate,
   pitchToRate,
+  rangeFor,
+  syncOffset,
   positionToJogAngle,
   snapToBeat,
 } from "./dj-math"
@@ -60,18 +61,37 @@ test("beats snap to the grid and loops start on a beat", () => {
   expect(doubleLoop(loop, 3).end).toBe(3)
 })
 
-test("phase correction lines the beats up within half a beat", () => {
-  expect(beatPhase(grid, 0.5)).toBeCloseTo(0.5)
-  const other = { bpm: 120, offset: 0 }
-  const correction = phaseCorrection(grid, 1.0, other, 2.1)
-  expect(Math.abs(correction)).toBeLessThanOrEqual(0.25)
-  expect(beatPhase(grid, 1.0 + correction)).toBeCloseTo(beatPhase(other, 2.1))
-})
-
 test("jog and key lock conversions", () => {
   expect(jogDegreesToSeconds(360)).toBeCloseTo(1.8)
   expect(positionToJogAngle(0.9)).toBeCloseTo(180)
   expect(keylockSemitones(1)).toBeCloseTo(0)
   expect(keylockSemitones(2)).toBeCloseTo(-12)
   expect(formatTime(83.45)).toBe("1:23.5")
+})
+
+test("sync offset lines beats and bars up across tempos", () => {
+  const leader = { grid: { bpm: 128, offset: 0.2 }, position: 10.2, rate: 1 }
+  const lagging = { grid: { bpm: 124, offset: 0.5 }, position: 3.6, rate: 128 / 124 }
+  const fix = syncOffset(leader, lagging)
+  const moved = { ...lagging, position: lagging.position + fix }
+  expect(Math.abs(syncOffset(leader, moved))).toBeLessThan(1e-9)
+  expect(Math.abs(fix)).toBeLessThanOrEqual((60 / 124) / 2 + 1e-9)
+
+  const bars = syncOffset(leader, lagging, 4)
+  const onBar = { ...lagging, position: lagging.position + bars }
+  expect(Math.abs(syncOffset(leader, onBar, 4))).toBeLessThan(1e-9)
+})
+
+test("half-time decks lock on the slower beat", () => {
+  const leader = { grid: { bpm: 140, offset: 0 }, position: 1.3, rate: 1 }
+  const half = { grid: { bpm: 70, offset: 0 }, position: 0.2, rate: 1 }
+  expect(matchedRate(half.grid, 140)).toBe(1)
+  const moved = { ...half, position: half.position + syncOffset(leader, half) }
+  expect(Math.abs(syncOffset(leader, moved))).toBeLessThan(1e-9)
+})
+
+test("tempo range widens to fit a synced rate", () => {
+  expect(rangeFor(1.04, 0.1)).toBe(0.1)
+  expect(rangeFor(1.12, 0.1)).toBe(0.16)
+  expect(rangeFor(0.7, 0.06)).toBe(0.5)
 })

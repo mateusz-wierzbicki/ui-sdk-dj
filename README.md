@@ -41,7 +41,7 @@ Keyboard: every control prints its key on it, and **?** lists them all.
 
 Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shift (or tap SHIFT) for each control's second function.
 
-- Transport: Play/Pause, CDJ-style Cue (set, preview while held, return), Shift+Cue jumps to the start, Sync matches tempo and beat phase (Shift+Sync turns it off).
+- Transport: Play/Pause, CDJ-style Cue (set, preview while held, return), Shift+Cue jumps to the start, Sync locks tempo and beats like pro gear: the synced deck starts on the bar, stays phase-locked with inaudible tempo corrections, snaps back after jumps, and its tempo slider moves to show its tempo (moving it changes both decks). Shift+Sync turns it off.
 - Tempo fader with ±6/10/16/50% ranges (Shift+Key Lock cycles them). Key lock keeps the pitch while the tempo changes.
 - Jog: holding the platter scratches, and Play starts at full speed straight away. Arrow keys on a focused jog, or A/S and K/L, bend the pitch. Shift+jog searches fast.
 - Pads: hot cues (Shift deletes, Shift+Hot Cue switches to 5–8), auto loops of 1/2/4/8 beats (Shift+Auto Loop switches to rolls), manual loop In/Out/Exit/½× (Shift doubles), and a sampler with built-in sounds (drop a file on a sampler pad to replace one).
@@ -49,7 +49,9 @@ Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shif
 - Mixer: 3-band EQ with kills, a bipolar filter, channel faders (Shift+fader starts and stops the deck), crossfader, Filter Fade, master level.
 - Headphones: press Back (or the gear) to choose a second output device for CUE. Chrome and Edge only.
 
-Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [web-audio-beat-detector](https://www.npmjs.com/package/web-audio-beat-detector) for BPM, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
+Beat grids come from the app's own analyzer (`src/audio/beat-grid.ts`, run in a worker): tempo to about 0.01 BPM, beats to a few milliseconds, and the bar's downbeat. Each display shows a four-step beat counter.
+
+Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
 
 ## AI agents
 

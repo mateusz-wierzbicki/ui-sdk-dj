@@ -44,6 +44,7 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
   const overviewRef = useRef<HTMLCanvasElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
   const remainingRef = useRef<HTMLSpanElement>(null)
+  const meterRef = useRef<HTMLSpanElement>(null)
   const stateRef = useRef(state)
   useEffect(() => {
     stateRef.current = state
@@ -73,6 +74,11 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
       }
       drawZoom(zoom, track?.waveform ?? null, now, marks)
       drawOverview(overview, track?.waveform ?? null, now, track?.duration ?? 0, marks)
+      if (meterRef.current) {
+        const grid = track?.grid
+        const beat = grid ? Math.floor((now - grid.offset) / (60 / grid.bpm) + 1e-6) : -1
+        meterRef.current.dataset.beat = grid && now >= grid.offset - 0.01 ? String(((beat % 4) + 4) % 4) : ""
+      }
       if (elapsedRef.current) elapsedRef.current.textContent = formatTime(now)
       if (remainingRef.current) remainingRef.current.textContent = `−${formatTime((track?.duration ?? 0) - now)}`
     }
@@ -101,6 +107,12 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
         <span className="display-title">
           <strong>{state.loading ? `Loading ${state.loading}…` : (track?.title ?? "No track loaded")}</strong>
           <span>{state.error ?? (track ? track.artist || "Unknown artist" : "Drop an MP3 here, or load one from the library")}</span>
+        </span>
+        <span className="beat-meter" ref={meterRef} aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
         </span>
         <span className="display-bpm">
           <strong>{bpm ? bpm.toFixed(1) : track?.analyzing ? "···" : "—"}</strong>

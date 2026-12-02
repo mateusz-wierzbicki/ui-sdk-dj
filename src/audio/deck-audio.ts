@@ -141,6 +141,11 @@ class DeckAudio {
     this.post({ type: "bend", amount })
   }
 
+  /** A small tempo correction the beat sync uses to hold phase, separate from the user's bend. */
+  setTrim(amount: number) {
+    this.post({ type: "trim", amount })
+  }
+
   setMotor(seconds: number) {
     this.post({ type: "motor", seconds })
   }

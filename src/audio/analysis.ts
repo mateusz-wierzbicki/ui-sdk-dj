@@ -1,4 +1,5 @@
-import { guess } from "web-audio-beat-detector"
+import BeatWorker from "./beat-worker.ts?worker"
+import { analyzeBeats, prepareForAnalysis, type BeatAnalysis } from "./beat-grid"
 import type { BeatGrid } from "./dj-math"
 
 const BINS_PER_SECOND = 100
@@ -41,16 +42,33 @@ async function decode(context: BaseAudioContext, file: Blob) {
   return context.decodeAudioData(bytes)
 }
 
-async function detectBeatGrid(buffer: AudioBuffer): Promise<BeatGrid | null> {
-  try {
-    const result = (await guess(buffer, { minTempo: 78, maxTempo: 175 })) as { bpm: number; offset: number; tempo?: number }
-    const tempo = result.tempo ?? result.bpm
-    const offset = result.offset
-    if (!Number.isFinite(tempo) || tempo <= 0) return null
-    return { bpm: tempo, offset: Math.max(0, offset) }
-  } catch {
-    return null
+let worker: Worker | null = null
+let nextJob = 0
+const jobs = new Map<number, (result: BeatAnalysis | null) => void>()
+
+function analyzeOffThread(mono: Float32Array, sampleRate: number) {
+  if (typeof Worker === "undefined") return Promise.resolve(analyzeBeats(mono, sampleRate))
+  if (!worker) {
+    worker = new BeatWorker()
+    worker.onmessage = (event: MessageEvent<{ id: number; result: BeatAnalysis | null }>) => {
+      jobs.get(event.data.id)?.(event.data.result)
+      jobs.delete(event.data.id)
+    }
   }
+  const id = nextJob++
+  const thread = worker
+  return new Promise<BeatAnalysis | null>((resolve) => {
+    jobs.set(id, resolve)
+    thread.postMessage({ id, mono, sampleRate }, [mono.buffer])
+  })
+}
+
+/** Tempo, first downbeat and confidence, worked out in a background thread. */
+async function detectBeatGrid(buffer: AudioBuffer): Promise<BeatGrid | null> {
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i))
+  const { mono, sampleRate } = prepareForAnalysis(channels, buffer.sampleRate)
+  const result = await analyzeOffThread(mono, sampleRate)
+  return result ? { bpm: result.bpm, offset: result.offset } : null
 }
 
 function onePole(cutoff: number, sampleRate: number) {

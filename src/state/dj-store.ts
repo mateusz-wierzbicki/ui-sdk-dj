@@ -7,9 +7,11 @@ import {
   doubleLoop,
   halveLoop,
   jogDegreesToSeconds,
+  matchedRate,
   nextTempoRange,
-  phaseCorrection,
   pitchToRate,
+  rangeFor,
+  syncOffset,
   type BeatGrid,
   type TempoRange,
 } from "../audio/dj-math"
@@ -139,6 +141,8 @@ const useDj = create<DjState>(() => ({
   shortcutsOpen: false,
 }))
 
+if (import.meta.env.DEV) Object.assign(window, { __djStore: useDj })
+
 const engine = () => getEngine(DEFAULT_FX)
 const deckAudio = (deck: DeckIndex) => engine()?.decks[deck] ?? null
 const getDeck = (deck: DeckIndex) => useDj.getState().decks[deck]
@@ -219,6 +223,7 @@ async function loadTrack(deck: DeckIndex, libraryId: string) {
     node.setScratch(false)
     node.load(buffer)
     node.setTempo(1)
+    node.setTrim(0)
     node.setMotor(MOTOR_SECONDS)
     updateDeck(deck, {
       track: {
@@ -314,54 +319,135 @@ function effectiveBpm(deck: DeckIndex) {
 function syncedRate(deck: DeckIndex) {
   const own = getDeck(deck).track?.grid
   const target = effectiveBpm(other(deck))
-  if (!own || !target) return null
-  let rate = target / own.bpm
-  if (rate > 1.5) rate /= 2
-  if (rate < 0.67) rate *= 2
-  return clamp(rate, 0.5, 2)
+  return own && target ? matchedRate(own, target) : null
+}
+
+/** Shows a rate on a deck's tempo slider, widening the range if the slider can't reach it. */
+function showRate(deck: DeckIndex, rate: number) {
+  const tempoRange = rangeFor(rate, getDeck(deck).tempoRange)
+  updateDeck(deck, { rate, tempoRange, pitch: clamp((rate - 1) / tempoRange, -1, 1) })
+  deckAudio(deck)?.setTempo(rate)
+  updateFxTempo(deck)
 }
 
 function applyRate(deck: DeckIndex) {
   const state = getDeck(deck)
-  const rate = state.sync ? (syncedRate(deck) ?? state.rate) : pitchToRate(state.pitch, state.tempoRange)
-  updateDeck(deck, { rate })
-  deckAudio(deck)?.setTempo(rate)
-  updateFxTempo(deck)
+  if (state.sync) {
+    const rate = syncedRate(deck)
+    if (rate) showRate(deck, rate)
+  } else {
+    const rate = pitchToRate(state.pitch, state.tempoRange)
+    updateDeck(deck, { rate })
+    deckAudio(deck)?.setTempo(rate)
+    updateFxTempo(deck)
+  }
   const follower = other(deck)
   if (getDeck(follower).sync && !state.sync) {
-    const followerRate = syncedRate(follower)
-    if (followerRate) {
-      updateDeck(follower, { rate: followerRate })
-      deckAudio(follower)?.setTempo(followerRate)
-      updateFxTempo(follower)
-    }
+    const rate = syncedRate(follower)
+    if (rate) showRate(follower, rate)
   }
 }
 
+/** On a synced deck the slider sets the shared tempo: the leader moves, and the synced deck follows it. */
 function setPitch(deck: DeckIndex, pitch: number) {
+  const state = getDeck(deck)
+  const leader = other(deck)
+  const own = state.track?.grid
+  const leaderGrid = getDeck(leader).track?.grid
+  if (state.sync && own && leaderGrid) {
+    const bpm = own.bpm * pitchToRate(pitch, state.tempoRange)
+    const current = effectiveBpm(leader) ?? leaderGrid.bpm
+    const ratio = current / (own.bpm * state.rate)
+    showRate(leader, (bpm * ratio) / leaderGrid.bpm)
+    applyRate(leader)
+    return
+  }
   updateDeck(deck, { pitch })
-  if (!getDeck(deck).sync) applyRate(deck)
+  applyRate(deck)
 }
 
 function cycleTempoRange(deck: DeckIndex) {
   updateDeck(deck, (state) => ({ tempoRange: nextTempoRange(state.tempoRange) }))
-  applyRate(deck)
+  const state = getDeck(deck)
+  if (state.sync) showRate(deck, state.rate)
+  else applyRate(deck)
+}
+
+function clockOf(deck: DeckIndex) {
+  const state = getDeck(deck)
+  return state.track?.grid ? { grid: state.track.grid, position: position(deck), rate: state.rate } : null
+}
+
+/** Moves a synced deck onto the other deck's beats, or bars. */
+function alignToLeader(deck: DeckIndex, beats: number) {
+  const leader = clockOf(other(deck))
+  const follower = clockOf(deck)
+  if (!leader || !follower) return
+  deckAudio(deck)?.seek(follower.position + syncOffset(leader, follower, beats))
 }
 
 function pressSync(deck: DeckIndex, shift: boolean) {
   if (shift) {
     updateDeck(deck, { sync: false })
-    applyRate(deck)
+    deckAudio(deck)?.setTrim(0)
     return
   }
-  const own = getDeck(deck)
-  const target = getDeck(other(deck))
-  if (!own.track?.grid || !target.track?.grid) return
+  if (!getDeck(deck).track?.grid || !getDeck(other(deck)).track?.grid) return
   updateDeck(other(deck), { sync: false })
+  deckAudio(other(deck))?.setTrim(0)
   updateDeck(deck, { sync: true })
   applyRate(deck)
-  const correction = phaseCorrection(own.track.grid, position(deck), target.track.grid, position(other(deck)))
-  deckAudio(deck)?.seek(position(deck) + correction)
+  if (getDeck(other(deck)).playing) alignToLeader(deck, getDeck(deck).playing ? 1 : 4)
+  startPhaseLock()
+}
+
+/* ---------- phase lock ---------- */
+
+const LOCK_INTERVAL = 40
+const SNAP_BEATS = 0.12
+const CORRECTION_SECONDS = 0.4
+const MAX_TRIM = 0.03
+const HANDS_OFF_MS = 1200
+
+let lockTimer = 0
+const touchedAt: [number, number] = [0, 0]
+
+function handsOn(deck: DeckIndex) {
+  touchedAt[deck] = performance.now()
+  deckAudio(deck)?.setTrim(0)
+}
+
+/** Keeps a synced deck on the beat: small slips are trimmed out by tempo, big ones are jumped. */
+function lockPhase() {
+  const follower = ([0, 1] as DeckIndex[]).find((deck) => getDeck(deck).sync)
+  if (follower === undefined) {
+    window.clearInterval(lockTimer)
+    lockTimer = 0
+    return
+  }
+  const audio = deckAudio(follower)
+  const leaderState = getDeck(other(follower))
+  const state = getDeck(follower)
+  if (!audio || !state.playing || !leaderState.playing || state.loop.active || leaderState.loop.active) {
+    audio?.setTrim(0)
+    return
+  }
+  if (performance.now() - touchedAt[follower] < HANDS_OFF_MS || performance.now() - touchedAt[other(follower)] < HANDS_OFF_MS) return
+  const leader = clockOf(other(follower))
+  const own = clockOf(follower)
+  if (!leader || !own) return
+  const offset = syncOffset(leader, own)
+  const beat = 60 / own.grid.bpm
+  if (Math.abs(offset) > beat * SNAP_BEATS) {
+    audio.setTrim(0)
+    audio.seek(own.position + offset)
+    return
+  }
+  audio.setTrim(clamp(offset / CORRECTION_SECONDS, -MAX_TRIM, MAX_TRIM))
+}
+
+function startPhaseLock() {
+  if (!lockTimer) lockTimer = window.setInterval(lockPhase, LOCK_INTERVAL)
 }
 
 /* ---------- transport ---------- */
@@ -369,6 +455,7 @@ function pressSync(deck: DeckIndex, shift: boolean) {
 function play(deck: DeckIndex) {
   if (!getDeck(deck).track) return
   wakeAudio()
+  if (getDeck(deck).sync && getDeck(other(deck)).playing) alignToLeader(deck, 4)
   deckAudio(deck)?.play()
   updateDeck(deck, { playing: true })
 }
@@ -440,6 +527,7 @@ function jogTouch(deck: DeckIndex, touched: boolean) {
   const audio = deckAudio(deck)
   if (!state.track || !audio) return
   wakeAudio()
+  handsOn(deck)
   if (touched) {
     audio.setScratch(true)
     jogScratching[deck] = true
@@ -453,6 +541,7 @@ function jogTurn(deck: DeckIndex, degrees: number, shift: boolean) {
   const state = getDeck(deck)
   const audio = deckAudio(deck)
   if (!state.track || !audio) return
+  handsOn(deck)
   if (shift) {
     audio.seek(position(deck) + (degrees / 360) * 10)
     return

@@ -11,6 +11,7 @@ type FaderProps = {
   max?: number
   step?: number
   defaultValue?: number
+  value?: number
   onValueChange?: (value: number) => void
   controller?: ReturnType<typeof createSliderController<number>>
 }

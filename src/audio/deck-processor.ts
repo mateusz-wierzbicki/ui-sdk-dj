@@ -13,6 +13,7 @@ type DeckMessage =
   | { type: "seek"; position: number }
   | { type: "tempo"; rate: number }
   | { type: "bend"; amount: number }
+  | { type: "trim"; amount: number }
   | { type: "motor"; seconds: number }
   | { type: "scratch"; active: boolean }
   | { type: "scratch-move"; seconds: number }
@@ -32,6 +33,7 @@ class DeckProcessor extends AudioWorkletProcessor {
   private motorSeconds = 0.004
   private tempo = 1
   private bend = 0
+  private trim = 0
   private scratching = false
   private scratchTarget = 0
   private scratchRate = 0
@@ -82,6 +84,9 @@ class DeckProcessor extends AudioWorkletProcessor {
         break
       case "bend":
         this.bend = message.amount
+        break
+      case "trim":
+        this.trim = message.amount
         break
       case "motor":
         this.motorSeconds = Math.max(0.002, message.seconds)
@@ -157,7 +162,7 @@ class DeckProcessor extends AudioWorkletProcessor {
           this.scratchRate += (wanted - this.scratchRate) * 0.01
           rate = this.scratchRate
         } else {
-          rate = this.motor * (this.tempo + this.bend)
+          rate = this.motor * (this.tempo + this.bend + this.trim)
         }
 
         outLeft[i] = this.read(this.left, this.position)

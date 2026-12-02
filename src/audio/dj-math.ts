@@ -101,12 +101,41 @@ function doubleLoop(loop: Loop, duration: number): Loop {
   return { start: loop.start, end: Math.min(duration, loop.start + (loop.end - loop.start) * 2) }
 }
 
-/** The position change that lines this deck's beats up with the other deck's, within half a beat. */
-function phaseCorrection(own: BeatGrid, ownPosition: number, other: BeatGrid, otherPosition: number) {
-  let delta = beatPhase(other, otherPosition) - beatPhase(own, ownPosition)
+type DeckClock = { grid: BeatGrid; position: number; rate: number }
+
+/** Tempo a deck must play at to match another, allowing half or double time. */
+function matchedRate(own: BeatGrid, targetBpm: number) {
+  let rate = targetBpm / own.bpm
+  if (rate > 1.5) rate /= 2
+  if (rate < 0.67) rate *= 2
+  return clamp(rate, 0.5, 2)
+}
+
+/**
+ * How far the follower's playhead must move, in its own track seconds, to put its beats (or,
+ * with beats = 4, its bars) on the leader's. Works in playback time, so different track tempos
+ * and half or double time line up too. The result is within half a unit either way.
+ */
+function syncOffset(leader: DeckClock, follower: DeckClock, beats = 1) {
+  const leaderBeat = 60 / (leader.grid.bpm * leader.rate)
+  const followerBeat = 60 / (follower.grid.bpm * follower.rate)
+  const unit = Math.max(leaderBeat, followerBeat) * beats
+  const phase = (clock: DeckClock) => {
+    const elapsed = (clock.position - clock.grid.offset) / clock.rate
+    const turns = elapsed / unit
+    return turns - Math.floor(turns)
+  }
+  let delta = phase(leader) - phase(follower)
   if (delta > 0.5) delta -= 1
   if (delta < -0.5) delta += 1
-  return delta * beatLength(own)
+  return delta * unit * follower.rate
+}
+
+/** Smallest tempo range that fits a playback rate, so a synced slider stays on its scale. */
+function rangeFor(rate: number, current: TempoRange): TempoRange {
+  const needed = Math.abs(rate - 1)
+  if (needed <= current + 1e-9) return current
+  return TEMPO_RANGES.find((range) => needed <= range + 1e-9) ?? TEMPO_RANGES[TEMPO_RANGES.length - 1]
 }
 
 function jogDegreesToSeconds(degrees: number) {
@@ -150,11 +179,14 @@ export {
   keylockSemitones,
   masterGain,
   nextTempoRange,
-  phaseCorrection,
+  matchedRate,
   pitchToRate,
+  rangeFor,
+  syncOffset,
   positionToJogAngle,
   snapToBeat,
   type BeatGrid,
+  type DeckClock,
   type Loop,
   type TempoRange,
 }
