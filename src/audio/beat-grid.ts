@@ -372,6 +372,69 @@ function straighten(times: number[], sections: Section[]) {
 }
 
 /**
+ * The onset curve finds beats to a few milliseconds; DJ grids sit on the very start of each kick.
+ * This measures, sample by sample, where the attack of the hit nearest each grid line starts (where
+ * the level first climbs 30% of the way from what came before to the hit), then fits the grid
+ * through the clearest attacks: the phase, and the tempo too when it only needs a nudge.
+ */
+const ATTACK_BLOCK = 0.0005
+const ATTACK_SEARCH = 0.035
+const ATTACK_OUTLIER = 0.004
+
+function snapToAttacks(mono: Float32Array, sampleRate: number, bpm: number, offset: number, from = 0, to = Infinity) {
+  const size = Math.max(1, Math.round(sampleRate * ATTACK_BLOCK))
+  const blockSeconds = size / sampleRate
+  const blocks = Math.floor(mono.length / size)
+  const level = new Float32Array(blocks)
+  for (let b = 0; b < blocks; b++) {
+    let peak = 0
+    for (let k = b * size; k < (b + 1) * size; k++) peak = Math.max(peak, Math.abs(mono[k]))
+    level[b] = peak
+  }
+  const beat = 60 / bpm
+  const search = Math.round(ATTACK_SEARCH / blockSeconds)
+  const hits: { index: number; time: number; jump: number }[] = []
+  const last = Math.min(to, blocks * blockSeconds - ATTACK_SEARCH)
+  for (let n = Math.ceil((Math.max(from, ATTACK_SEARCH) - offset) / beat); offset + n * beat <= last; n++) {
+    const center = Math.round((offset + n * beat) / blockSeconds)
+    let best = -1
+    let bestJump = 0
+    let bestPrior = 0
+    for (let j = center - search; j <= center + search; j++) {
+      let prior = 0
+      for (let k = j - 10; k < j - 2; k++) prior += level[k] / 8
+      const jump = level[j] - prior
+      if (jump > bestJump) {
+        best = j
+        bestJump = jump
+        bestPrior = prior
+      }
+    }
+    if (best < 0) continue
+    let start = best
+    while (start > best - search && level[start - 1] - bestPrior > bestJump * 0.3) start--
+    hits.push({ index: n, time: start * blockSeconds, jump: bestJump })
+  }
+  const unchanged = { bpm, offset }
+  if (hits.length < 8) return unchanged
+  const jumps = hits.map((hit) => hit.jump).sort((x, y) => x - y)
+  let clear = hits.filter((hit) => hit.jump >= jumps[Math.floor(jumps.length / 2)] * 0.5)
+  // Start from the grid moved by the median shift, then fit and drop stray hits twice.
+  const shifts = clear.map((hit) => hit.time - (offset + hit.index * beat)).sort((x, y) => x - y)
+  let line = { slope: beat, intercept: offset + shifts[Math.floor(shifts.length / 2)] }
+  for (let round = 0; round < 2; round++) {
+    const kept = clear.filter((hit) => Math.abs(hit.time - (line.intercept + line.slope * hit.index)) < ATTACK_OUTLIER)
+    if (kept.length < 8) break
+    clear = kept
+    line = fitPoints(clear.map((hit) => ({ index: hit.index, time: hit.time })))
+  }
+  // A tempo change this small is a correction; anything bigger means the attacks fooled the fit.
+  if (Math.abs(line.slope / beat - 1) > 0.0005) line = { slope: beat, intercept: offset + shifts[Math.floor(shifts.length / 2)] }
+  if (Math.abs(line.intercept - offset) > ATTACK_SEARCH) return unchanged
+  return { bpm: 60 / line.slope, offset: line.intercept }
+}
+
+/**
  * Tempo, the first downbeat and, when the song doesn't keep one steady tempo, every beat. Steady
  * songs get an exact straight grid; the rest keep the beats the tracker found.
  */
@@ -387,9 +450,9 @@ function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | nu
     const period = (60 * fps) / tempo.bpm
     const beat = 60 / tempo.bpm
     const firstBeat = (beatPhase(onset, period) * period) / fps
-    const downbeat = firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat
-    const bar = beat * 4
-    return { bpm: Math.round(tempo.bpm * 1000) / 1000, offset: ((downbeat % bar) + bar) % bar, beats: null, confidence: tempo.score }
+    const snapped = snapToAttacks(mono, sampleRate, tempo.bpm, firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat)
+    const bar = (60 / snapped.bpm) * 4
+    return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((snapped.offset % bar) + bar) % bar, beats: null, confidence: tempo.score }
   }
 
   const steady = (bpm: number): BeatAnalysis => {
@@ -397,9 +460,9 @@ function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | nu
     const beat = 60 / exact
     const period = (60 * fps) / exact
     const firstBeat = (beatPhase(onset, period) * period) / fps
-    const downbeat = firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat
-    const bar = beat * 4
-    return { bpm: Math.round(exact * 1000) / 1000, offset: ((downbeat % bar) + bar) % bar, beats: null, confidence: tempo.score }
+    const snapped = snapToAttacks(mono, sampleRate, exact, firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat)
+    const bar = (60 / snapped.bpm) * 4
+    return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((snapped.offset % bar) + bar) % bar, beats: null, confidence: tempo.score }
   }
 
   const line = fitLine(tracked)
@@ -438,9 +501,11 @@ function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | nu
   // per-beat times stay in `beats` for anything that wants the whole picture.
   const longest = sections.reduce((best, section) => (section.end - section.start > best.end - best.start ? section : best))
   const downbeat = longest.start + ((((first - longest.start) % 4) + 4) % 4)
-  const bar = longest.slope * 4
-  const offset = longest.intercept + longest.slope * (downbeat - longest.start)
-  return { bpm: Math.round((60 / longest.slope) * 1000) / 1000, offset: ((offset % bar) + bar) % bar, beats, confidence: tempo.score }
+  const fitted = longest.intercept + longest.slope * (downbeat - longest.start)
+  const snapped = snapToAttacks(mono, sampleRate, 60 / longest.slope, fitted, beats[longest.start], beats[longest.end - 1])
+  const offset = snapped.offset
+  const snappedBar = (60 / snapped.bpm) * 4
+  return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((offset % snappedBar) + snappedBar) % snappedBar, beats, confidence: tempo.score }
 }
 
 /** Mono at a lower rate is plenty for finding beats and keeps the work small. */

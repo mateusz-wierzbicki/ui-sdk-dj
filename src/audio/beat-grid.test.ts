@@ -54,8 +54,8 @@ test("finds an off-grid tempo, the beat and the downbeat in four-on-the-floor", 
   ])
   const found = analyzeBeats(render(hits, 60), RATE)!
   expect(found.beats).toBeNull()
-  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.02)
-  expect(phaseError(found, bpm, 0.37)).toBeLessThan(0.012)
+  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.005)
+  expect(phaseError(found, bpm, 0.37)).toBeLessThan(0.003)
 })
 
 test("finds a hip-hop tempo with kicks off the beat and snares on two and four", () => {
@@ -71,17 +71,17 @@ test("finds a hip-hop tempo with kicks off the beat and snares on two and four",
     return list
   })
   const found = analyzeBeats(render(hits, 60), RATE)!
-  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.03)
+  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.005)
   const beatError = Math.min(...[0, 1, 2, 3].map((k) => phaseError(found, bpm, 0.5 + k * beat)))
-  expect(beatError).toBeLessThan(0.015)
+  expect(beatError).toBeLessThan(0.003)
 })
 
 test("handles a quiet intro before the beat starts", () => {
   const bpm = 140
   const hits = grid(bpm, 6.2, 50, (n, time) => [{ time, gain: n % 4 === 0 ? 1 : 0.75, kind: "kick" }])
   const found = analyzeBeats(render(hits, 50), RATE)!
-  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.02)
-  expect(phaseError(found, bpm, 6.2)).toBeLessThan(0.012)
+  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.005)
+  expect(phaseError(found, bpm, 6.2)).toBeLessThan(0.003)
 })
 
 test("doesn't settle on a related tempo when the bar accent is strong", () => {
@@ -91,8 +91,8 @@ test("doesn't settle on a related tempo when the bar accent is strong", () => {
     { time: time + 30 / bpm, gain: 0.7, kind: "hat" },
   ])
   const found = analyzeBeats(render(hits, 45), RATE)!
-  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.02)
-  expect(phaseError(found, bpm, 1.1)).toBeLessThan(0.012)
+  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.005)
+  expect(phaseError(found, bpm, 1.1)).toBeLessThan(0.003)
 })
 
 function beatsWithin(found: number[], truth: number[], tolerance: number) {
