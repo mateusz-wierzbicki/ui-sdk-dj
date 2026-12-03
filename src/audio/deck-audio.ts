@@ -137,6 +137,15 @@ class DeckAudio {
     this.post({ type: "tempo", rate })
   }
 
+  /**
+   * Moves the playhead by an amount rather than to a place. The player applies it to where it
+   * really is, so output latency and message delay can't throw the jump off, which matters for sync.
+   */
+  seekBy(seconds: number) {
+    this.post({ type: "seek-by", seconds })
+    this.report = { ...this.report, position: Math.min(Math.max(0, this.report.position + seconds), this.duration) }
+  }
+
   setBend(amount: number) {
     this.post({ type: "bend", amount })
   }

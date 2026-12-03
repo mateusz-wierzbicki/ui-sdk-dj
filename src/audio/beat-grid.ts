@@ -2,6 +2,8 @@ type BeatAnalysis = {
   bpm: number
   /** Time of the first downbeat, in seconds, at or after zero. */
   offset: number
+  /** Every beat's time, when the tempo moves or the beat shifts; null when one steady grid fits. */
+  beats: number[] | null
   /** How clearly the beats line up with the grid, roughly 1 (none) to 10+ (very clear). */
   confidence: number
 }
@@ -12,56 +14,120 @@ const HOP = 64
 const MIN_BPM = 70
 const MAX_BPM = 180
 
-function onePole(cutoff: number, sampleRate: number) {
-  return 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate)
+const WINDOW = 512
+/** New energy registers as a hit enters the window, about a third of a window before its center. */
+const WINDOW_SKEW = 0.33
+
+/** Moves an envelope later by a fractional number of frames. */
+function delay(values: Float32Array, frames: number) {
+  const copy = Float32Array.from(values)
+  const whole = Math.floor(frames)
+  const part = frames - whole
+  for (let i = 0; i < values.length; i++) {
+    const a = copy[i - whole] ?? 0
+    const b = copy[i - whole - 1] ?? 0
+    values[i] = a * (1 - part) + b * part
+  }
 }
 
-/** How much the level jumps at each moment, with the bass band weighted most, since kicks carry the beat. */
+/** In-place radix-2 FFT over separate real and imaginary arrays. */
+function fft(re: Float32Array, im: Float32Array) {
+  const n = re.length
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    for (; j & bit; bit >>= 1) j ^= bit
+    j ^= bit
+    if (i < j) {
+      ;[re[i], re[j]] = [re[j], re[i]]
+      ;[im[i], im[j]] = [im[j], im[i]]
+    }
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const step = (-2 * Math.PI) / size
+    for (let start = 0; start < n; start += size) {
+      for (let k = 0; k < size / 2; k++) {
+        const angle = step * k
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        const a = start + k
+        const b = a + size / 2
+        const tr = re[b] * cos - im[b] * sin
+        const ti = re[b] * sin + im[b] * cos
+        re[b] = re[a] - tr
+        im[b] = im[a] - ti
+        re[a] += tr
+        im[a] += ti
+      }
+    }
+  }
+}
+
+/**
+ * Spectral flux: how much new energy appears at each moment, summed over frequencies, from
+ * overlapping 46 ms windows every 5.8 ms. The bass band is kept apart too, since kicks carry the
+ * beat and mark the downbeat. Windows are centered on their frame, so frame times are real times.
+ */
 function onsetEnvelope(mono: Float32Array, sampleRate: number): Envelope {
   const frames = Math.floor(mono.length / HOP)
-  const lowEnergy = new Float32Array(frames)
-  const fullEnergy = new Float32Array(frames)
-  const lowCoefficient = onePole(160, sampleRate)
-  let low = 0
+  const hann = new Float32Array(WINDOW)
+  for (let i = 0; i < WINDOW; i++) hann[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / WINDOW)
+  const binHz = sampleRate / WINDOW
+  const lowTop = Math.max(2, Math.round(150 / binHz))
+  const fullTop = Math.min(WINDOW / 2, Math.round(5000 / binHz))
+  const re = new Float32Array(WINDOW)
+  const im = new Float32Array(WINDOW)
+  let previous = new Float32Array(fullTop)
+  let current = new Float32Array(fullTop)
+  const lowFlux = new Float32Array(frames)
+  const fullFlux = new Float32Array(frames)
+
   for (let frame = 0; frame < frames; frame++) {
-    let lowSum = 0
-    let fullSum = 0
-    const start = frame * HOP
-    for (let i = start; i < start + HOP; i++) {
-      const sample = mono[i]
-      low += (sample - low) * lowCoefficient
-      lowSum += low * low
-      fullSum += sample * sample
+    const start = frame * HOP - WINDOW / 2
+    for (let i = 0; i < WINDOW; i++) {
+      const index = start + i
+      re[i] = index >= 0 && index < mono.length ? mono[index] * hann[i] : 0
+      im[i] = 0
     }
-    lowEnergy[frame] = Math.log1p((lowSum / HOP) * 1e4)
-    fullEnergy[frame] = Math.log1p((fullSum / HOP) * 1e4)
+    fft(re, im)
+    let low = 0
+    let full = 0
+    for (let bin = 1; bin < fullTop; bin++) {
+      const magnitude = Math.log1p(100 * Math.sqrt(re[bin] * re[bin] + im[bin] * im[bin]))
+      current[bin] = magnitude
+      const rise = magnitude - previous[bin]
+      if (rise > 0) {
+        full += rise
+        if (bin < lowTop) low += rise
+      }
+    }
+    if (frame > 0) {
+      lowFlux[frame] = low
+      fullFlux[frame] = full
+    }
+    ;[previous, current] = [current, previous]
   }
 
-  const flux = (energy: Float32Array) => {
-    const out = new Float32Array(frames)
-    let peak = 1e-9
-    for (let frame = 1; frame < frames; frame++) {
-      const rise = Math.max(0, energy[frame] - energy[frame - 1])
-      out[frame] = rise
-      if (rise > peak) peak = rise
-    }
-    for (let frame = 0; frame < frames; frame++) out[frame] /= peak
-    return out
+  const normalize = (values: Float32Array) => {
+    const sorted = Float32Array.from(values).sort()
+    const scale = sorted[Math.floor(sorted.length * 0.98)] || 1
+    for (let i = 0; i < values.length; i++) values[i] /= scale
+    return values
   }
-  const lowFlux = flux(lowEnergy)
-  const fullFlux = flux(fullEnergy)
+  normalize(lowFlux)
+  normalize(fullFlux)
+  delay(lowFlux, (WINDOW * WINDOW_SKEW) / HOP)
+  delay(fullFlux, (WINDOW * WINDOW_SKEW) / HOP)
 
   const fps = sampleRate / HOP
+  const combined = new Float32Array(frames)
+  for (let frame = 0; frame < frames; frame++) combined[frame] = 0.5 * fullFlux[frame] + 0.5 * lowFlux[frame]
   const onset = new Float32Array(frames)
   const window = Math.max(1, Math.round(fps * 0.25))
   let running = 0
-  const combined = new Float32Array(frames)
-  for (let frame = 0; frame < frames; frame++) combined[frame] = 0.65 * lowFlux[frame] + 0.35 * fullFlux[frame]
   for (let frame = 0; frame < frames; frame++) {
     running += combined[frame]
     if (frame >= window) running -= combined[frame - window]
-    const mean = running / Math.min(frame + 1, window)
-    onset[frame] = Math.max(0, combined[frame] - mean)
+    onset[frame] = Math.max(0, combined[frame] - running / Math.min(frame + 1, window))
   }
   return { onset, low: lowFlux, fps }
 }
@@ -150,18 +216,231 @@ function downbeatIndex(low: Float32Array, fps: number, firstBeat: number, beat: 
 }
 
 /** Finds a constant tempo to 0.005 BPM, the first beat to a few milliseconds, and the bar's downbeat. */
+/** Spreads each onset over a little time, so beats a few milliseconds early or late still count. */
+function localScore(onset: Float32Array, period: number) {
+  const radius = Math.max(1, Math.round(period / 2))
+  const window = new Float32Array(radius * 2 + 1)
+  for (let k = -radius; k <= radius; k++) window[k + radius] = Math.exp(-0.5 * ((k * 32) / period) ** 2)
+  let mean = 0
+  for (const value of onset) mean += value
+  mean /= onset.length
+  let variance = 0
+  for (const value of onset) variance += (value - mean) ** 2
+  const scale = 1 / Math.sqrt(variance / onset.length || 1)
+  const out = new Float32Array(onset.length)
+  for (let t = 0; t < onset.length; t++) {
+    let sum = 0
+    for (let k = -radius; k <= radius; k++) {
+      const i = t + k
+      if (i >= 0 && i < onset.length) sum += onset[i] * window[k + radius]
+    }
+    out[t] = sum * scale
+  }
+  return out
+}
+
+/**
+ * Follows the beat through the whole song (Ellis 2007, as librosa does): each beat is where the
+ * music hits hardest, chained to the previous beat by a penalty for straying from the tempo.
+ * Tempo changes and shifted sections come out as they are instead of being forced onto one grid.
+ */
+function trackBeats(onset: Float32Array, fps: number, bpm: number) {
+  const period = (60 * fps) / bpm
+  const score = localScore(onset, period)
+  const n = score.length
+  const cumulative = new Float64Array(n)
+  const previous = new Int32Array(n).fill(-1)
+  const tightness = 100
+  const from = Math.round(2 * period)
+  const to = Math.max(1, Math.round(period / 2))
+  for (let t = 0; t < n; t++) {
+    let best = -Infinity
+    let arg = -1
+    for (let gap = to; gap <= from; gap++) {
+      const before = t - gap
+      if (before < 0) break
+      const value = cumulative[before] - tightness * Math.log(gap / period) ** 2
+      if (value > best) {
+        best = value
+        arg = before
+      }
+    }
+    cumulative[t] = score[t] + (arg >= 0 ? Math.max(0, best) : 0)
+    previous[t] = arg >= 0 && best > 0 ? arg : -1
+  }
+
+  let peak = 0
+  for (let t = 0; t < n; t++) if (cumulative[t] > peak) peak = cumulative[t]
+  let last = n - 1
+  const tail = Math.max(0, n - Math.round(period * 1.5))
+  let tailBest = -Infinity
+  for (let t = tail; t < n; t++) {
+    if (cumulative[t] > tailBest) {
+      tailBest = cumulative[t]
+      last = t
+    }
+  }
+  const frames: number[] = []
+  for (let t = last; t >= 0; t = previous[t]) frames.push(t)
+  frames.reverse()
+
+  const strength = frames.map((frame) => score[frame])
+  const typical = [...strength].sort((x, y) => x - y)[Math.floor(strength.length / 2)] ?? 0
+  let start = 0
+  let end = frames.length - 1
+  while (start < end && strength[start] < typical * 0.4) start++
+  while (end > start && strength[end] < typical * 0.4) end--
+
+  return frames.slice(start, end + 1).map((frame) => {
+    const before = score[frame - 1] ?? score[frame]
+    const after = score[frame + 1] ?? score[frame]
+    const curve = before - 2 * score[frame] + after
+    const shift = curve < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (before - after)) / curve)) : 0
+    return (frame + 0.5 + shift) / fps
+  })
+}
+
+/** A straight line through the beat times: its slope is the beat length, its spread how steady they are. */
+function fitLine(times: number[]) {
+  const n = times.length
+  const meanIndex = (n - 1) / 2
+  const meanTime = times.reduce((sum, time) => sum + time, 0) / n
+  let covariance = 0
+  let variance = 0
+  times.forEach((time, index) => {
+    covariance += (index - meanIndex) * (time - meanTime)
+    variance += (index - meanIndex) ** 2
+  })
+  const slope = covariance / variance
+  const intercept = meanTime - slope * meanIndex
+  const residuals = times.map((time, index) => Math.abs(time - (intercept + slope * index)))
+  const sorted = [...residuals].sort((x, y) => x - y)
+  return { slope, intercept, spread: sorted[Math.floor(n * 0.9)] ?? 0 }
+}
+
+const STEADY_SECONDS = 0.008
+const SECTION_TOLERANCE = 0.016
+const MIN_SECTION_BEATS = 8
+const LONG_SECTION_BEATS = 16
+const STEADY_SONG_SECONDS = 0.02
+
+/** fitLine for beats that aren't consecutive: a line through (index, time) points. */
+function fitPoints(points: { index: number; time: number }[]) {
+  const n = points.length
+  const meanIndex = points.reduce((sum, point) => sum + point.index, 0) / n
+  const meanTime = points.reduce((sum, point) => sum + point.time, 0) / n
+  let covariance = 0
+  let variance = 0
+  for (const point of points) {
+    covariance += (point.index - meanIndex) * (point.time - meanTime)
+    variance += (point.index - meanIndex) ** 2
+  }
+  const slope = covariance / variance
+  return { slope, intercept: meanTime - slope * meanIndex }
+}
+
+type Section = { start: number; end: number; slope: number; intercept: number }
+
+/**
+ * Splits the tracked beats into sections that each keep one steady tempo, so tracking jitter is
+ * removed while real tempo changes and shifted sections stay. Each section is a straight grid.
+ */
+function sectionsOf(times: number[]): Section[] {
+  const sections: Section[] = []
+  let start = 0
+  while (start < times.length) {
+    let end = Math.min(times.length, start + MIN_SECTION_BEATS)
+    let fit = fitLine(times.slice(start, end))
+    while (end < times.length) {
+      const next = fitLine(times.slice(start, end + 1))
+      if (next.spread > SECTION_TOLERANCE) break
+      fit = next
+      end++
+    }
+    sections.push({ start, end, slope: fit.slope, intercept: fit.intercept })
+    start = end
+  }
+  return sections
+}
+
+function straighten(times: number[], sections: Section[]) {
+  const out = new Array<number>(times.length)
+  for (const section of sections) {
+    for (let i = section.start; i < section.end; i++) out[i] = section.intercept + section.slope * (i - section.start)
+  }
+  return out
+}
+
+/**
+ * Tempo, the first downbeat and, when the song doesn't keep one steady tempo, every beat. Steady
+ * songs get an exact straight grid; the rest keep the beats the tracker found.
+ */
 function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | null {
   if (mono.length < sampleRate * 4) return null
   const { onset, low, fps } = onsetEnvelope(mono, sampleRate)
   const tempo = bestTempo(onset, fps)
   if (!tempo.score) return null
-  const period = (60 * fps) / tempo.bpm
-  const beat = 60 / tempo.bpm
-  const firstBeat = (beatPhase(onset, period) * period) / fps
-  const downbeat = firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat
-  const bar = beat * 4
-  const offset = ((downbeat % bar) + bar) % bar
-  return { bpm: Math.round(tempo.bpm * 1000) / 1000, offset, confidence: tempo.score }
+  const tracked = trackBeats(onset, fps, tempo.bpm)
+  const intervals = tracked.slice(1).map((time, i) => time - tracked[i])
+  const median = [...intervals].sort((x, y) => x - y)[Math.floor(intervals.length / 2)]
+  if (tracked.length < 8 || !median) {
+    const period = (60 * fps) / tempo.bpm
+    const beat = 60 / tempo.bpm
+    const firstBeat = (beatPhase(onset, period) * period) / fps
+    const downbeat = firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat
+    const bar = beat * 4
+    return { bpm: Math.round(tempo.bpm * 1000) / 1000, offset: ((downbeat % bar) + bar) % bar, beats: null, confidence: tempo.score }
+  }
+
+  const steady = (bpm: number): BeatAnalysis => {
+    const exact = Math.abs(bpm - tempo.bpm) < 0.05 ? tempo.bpm : bpm
+    const beat = 60 / exact
+    const period = (60 * fps) / exact
+    const firstBeat = (beatPhase(onset, period) * period) / fps
+    const downbeat = firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat
+    const bar = beat * 4
+    return { bpm: Math.round(exact * 1000) / 1000, offset: ((downbeat % bar) + bar) % bar, beats: null, confidence: tempo.score }
+  }
+
+  const line = fitLine(tracked)
+  if (line.spread < STEADY_SECONDS) return steady(60 / line.slope)
+
+  // Long sections that all sit on one straight line mean a steady song whose tracking wobbled in
+  // a quiet or busy stretch; only long sections that disagree are a real tempo change or shift.
+  const sections = sectionsOf(tracked)
+  const long = sections.filter((section) => section.end - section.start >= LONG_SECTION_BEATS)
+  const covered = long.reduce((sum, section) => sum + section.end - section.start, 0)
+  if (long.length && covered >= tracked.length * 0.6) {
+    const points = long.flatMap((section) => Array.from({ length: section.end - section.start }, (_, k) => section.start + k))
+    const global = fitPoints(points.map((index) => ({ index, time: tracked[index] })))
+    const agrees = long.every((section) => {
+      const residuals = []
+      for (let i = section.start; i < section.end; i++) residuals.push(Math.abs(tracked[i] - (global.intercept + global.slope * i)))
+      residuals.sort((x, y) => x - y)
+      return residuals[Math.floor(residuals.length * 0.9)] < STEADY_SONG_SECONDS
+    })
+    if (agrees) return steady(60 / global.slope)
+  }
+
+  const beats = straighten(tracked, sections)
+  const sums = [0, 0, 0, 0]
+  const counts = [0, 0, 0, 0]
+  beats.forEach((time, index) => {
+    const frame = Math.round(time * fps)
+    let value = 0
+    for (let f = Math.max(0, frame - 2); f <= Math.min(low.length - 1, frame + 2); f++) value = Math.max(value, low[f])
+    sums[index % 4] += value
+    counts[index % 4]++
+  })
+  let first = 0
+  for (let k = 1; k < 4; k++) if (sums[k] / Math.max(1, counts[k]) > (sums[first] / Math.max(1, counts[first])) * 1.04) first = k
+  // The console's grid is one tempo and phase, so it follows the longest steady stretch; the
+  // per-beat times stay in `beats` for anything that wants the whole picture.
+  const longest = sections.reduce((best, section) => (section.end - section.start > best.end - best.start ? section : best))
+  const downbeat = longest.start + ((((first - longest.start) % 4) + 4) % 4)
+  const bar = longest.slope * 4
+  const offset = longest.intercept + longest.slope * (downbeat - longest.start)
+  return { bpm: Math.round((60 / longest.slope) * 1000) / 1000, offset: ((offset % bar) + bar) % bar, beats, confidence: tempo.score }
 }
 
 /** Mono at a lower rate is plenty for finding beats and keeps the work small. */

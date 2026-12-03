@@ -147,7 +147,7 @@ const useDj = create<DjState>(() => ({
   shortcutsOpen: false,
 }))
 
-if (import.meta.env.DEV) Object.assign(window, { __djStore: useDj })
+if (import.meta.env.DEV) Object.assign(window, { __djStore: useDj, __djGrid: () => ({ nudgeGrid, scaleGridBpm, setGridBpm }) })
 
 const engine = () => getEngine(DEFAULT_FX)
 const deckAudio = (deck: DeckIndex) => engine()?.decks[deck] ?? null
@@ -274,8 +274,8 @@ async function loadFiles(deck: DeckIndex, files: File[]) {
 }
 
 const STARTER_TRACKS: { deck: DeckIndex; path: string; name: string }[] = [
-  { deck: 0, path: "tracks/ui-sdk-dj.mp3", name: "UI SDK DJ.mp3" },
-  { deck: 1, path: "tracks/build-in-motion.mp3", name: "Build In Motion.mp3" },
+  { deck: 0, path: "tracks/behaviors-first.mp3", name: "Behaviors First.mp3" },
+  { deck: 1, path: "tracks/own-every-line.mp3", name: "Own Every Line.mp3" },
 ]
 
 let startersRequested = false
@@ -392,7 +392,7 @@ function alignToLeader(deck: DeckIndex, beats: number) {
   const leader = clockOf(other(deck))
   const follower = clockOf(deck)
   if (!leader || !follower) return
-  deckAudio(deck)?.seek(follower.position + syncOffset(leader, follower, beats))
+  deckAudio(deck)?.seekBy(syncOffset(leader, follower, beats))
 }
 
 function pressSync(deck: DeckIndex, shift: boolean) {
@@ -423,6 +423,14 @@ function editGrid(deck: DeckIndex, make: (grid: BeatGrid) => BeatGrid | null) {
   const grid = normalizeGrid(made)
   updateDeck(deck, (state) => ({ track: state.track ? { ...state.track, grid } : null }))
   patchLibrary(track.id, { bpm: grid.bpm })
+  // A new tempo can change whether the synced deck should run at the same, half or double time.
+  const synced = ([deck, other(deck)] as DeckIndex[]).find((index) => getDeck(index).sync)
+  if (synced !== undefined) {
+    const own = getDeck(synced).track?.grid
+    const leaderGrid = getDeck(other(synced)).track?.grid
+    if (own && leaderGrid) syncFactor[synced] = matchFactor(own, leaderGrid.bpm * getDeck(other(synced)).rate)
+  }
+  lock.smoothed = null
   applyRate(deck)
 }
 
@@ -438,8 +446,9 @@ function setGridBpm(deck: DeckIndex, bpm: number) {
   editGrid(deck, (grid) => gridWithBpm(grid, Math.round(bpm * 1000) / 1000, position(deck)))
 }
 
+/** Half or double time keeps every downbeat where it was. */
 function scaleGridBpm(deck: DeckIndex, factor: number) {
-  editGrid(deck, (grid) => gridWithBpm(grid, grid.bpm * factor, position(deck)))
+  editGrid(deck, (grid) => ({ bpm: grid.bpm * factor, offset: grid.offset }))
 }
 
 function resetGrid(deck: DeckIndex) {
@@ -471,20 +480,39 @@ function tapTempo(deck: DeckIndex) {
 /* ---------- phase lock ---------- */
 
 const LOCK_INTERVAL = 40
-const SNAP_BEATS = 0.12
-const CORRECTION_SECONDS = 0.4
-const MAX_TRIM = 0.03
+/** Errors under this are jitter in the position estimate, not drift: leave them alone. */
+const DEADBAND_SECONDS = 0.003
+/** Drift is trimmed out with a pitch change too small to hear. */
+const CORRECTION_SECONDS = 1.5
+const MAX_TRIM = 0.005
+/** An error past this, held for SNAP_HOLD_MS, is jumped (with a crossfade) instead of trimmed. */
+const SNAP_SECONDS = 0.012
+const SNAP_HOLD_MS = 150
+const SNAP_GAP_MS = 1000
+const SMOOTHING = 0.25
 const HANDS_OFF_MS = 1200
 
 let lockTimer = 0
 const touchedAt: [number, number] = [0, 0]
+const lock = { smoothed: null as number | null, farSince: 0, lastSnap: 0 }
 
 function handsOn(deck: DeckIndex) {
   touchedAt[deck] = performance.now()
   deckAudio(deck)?.setTrim(0)
+  lock.smoothed = null
 }
 
-/** Keeps a synced deck on the beat: small slips are trimmed out by tempo, big ones are jumped. */
+function releaseLock(audio: ReturnType<typeof deckAudio>) {
+  audio?.setTrim(0)
+  lock.smoothed = null
+  lock.farSince = 0
+}
+
+/**
+ * Keeps a synced deck on the beat. Tempo matching does most of the work; this only removes real
+ * drift: tiny errors are ignored, small ones are trimmed out with a pitch change too small to hear,
+ * and big ones (after a jump or a grid edit) are jumped once they've held for a moment.
+ */
 function lockPhase() {
   const follower = ([0, 1] as DeckIndex[]).find((deck) => getDeck(deck).sync)
   if (follower === undefined) {
@@ -495,22 +523,30 @@ function lockPhase() {
   const audio = deckAudio(follower)
   const leaderState = getDeck(other(follower))
   const state = getDeck(follower)
-  if (!audio || !state.playing || !leaderState.playing || state.loop.active || leaderState.loop.active) {
-    audio?.setTrim(0)
-    return
-  }
-  if (performance.now() - touchedAt[follower] < HANDS_OFF_MS || performance.now() - touchedAt[other(follower)] < HANDS_OFF_MS) return
+  if (!audio || !state.playing || !leaderState.playing || state.loop.active || leaderState.loop.active) return releaseLock(audio)
+  const now = performance.now()
+  if (now - touchedAt[follower] < HANDS_OFF_MS || now - touchedAt[other(follower)] < HANDS_OFF_MS) return releaseLock(audio)
   const leader = clockOf(other(follower))
   const own = clockOf(follower)
-  if (!leader || !own) return
+  if (!leader || !own) return releaseLock(audio)
+  // Only lock phase when the tempos really match, or every correction would fight the drift.
+  const leaderBpm = leader.grid.bpm * leader.rate * syncFactor[follower]
+  if (Math.abs(own.grid.bpm * own.rate - leaderBpm) / leaderBpm > 0.002) return releaseLock(audio)
+
   const offset = syncOffset(leader, own)
-  const beat = 60 / own.grid.bpm
-  if (Math.abs(offset) > beat * SNAP_BEATS) {
-    audio.setTrim(0)
-    audio.seek(own.position + offset)
+  if (Math.abs(offset) > SNAP_SECONDS) {
+    lock.farSince ||= now
+    if (now - lock.farSince >= SNAP_HOLD_MS && now - lock.lastSnap >= SNAP_GAP_MS) {
+      releaseLock(audio)
+      lock.lastSnap = now
+      audio.seekBy(offset)
+    }
     return
   }
-  audio.setTrim(clamp(offset / CORRECTION_SECONDS, -MAX_TRIM, MAX_TRIM))
+  lock.farSince = 0
+  lock.smoothed = lock.smoothed === null ? offset : lock.smoothed + (offset - lock.smoothed) * SMOOTHING
+  const error = lock.smoothed
+  audio.setTrim(Math.abs(error) < DEADBAND_SECONDS ? 0 : clamp(error / CORRECTION_SECONDS, -MAX_TRIM, MAX_TRIM))
 }
 
 function startPhaseLock() {
@@ -610,7 +646,7 @@ function jogTurn(deck: DeckIndex, degrees: number, shift: boolean) {
   if (!state.track || !audio) return
   handsOn(deck)
   if (shift) {
-    audio.seek(position(deck) + (degrees / 360) * 10)
+    audio.seekBy((degrees / 360) * 10)
     return
   }
   if (jogScratching[deck]) {
@@ -623,7 +659,7 @@ function jogTurn(deck: DeckIndex, degrees: number, shift: boolean) {
     bendTimers[deck] = window.setTimeout(() => audio.setBend(0), 90)
     return
   }
-  audio.seek(position(deck) + jogDegreesToSeconds(degrees))
+  audio.seekBy(jogDegreesToSeconds(degrees))
 }
 
 /* ---------- pads ---------- */

@@ -11,6 +11,7 @@ type DeckMessage =
   | { type: "play" }
   | { type: "pause"; instant?: boolean }
   | { type: "seek"; position: number }
+  | { type: "seek-by"; seconds: number }
   | { type: "tempo"; rate: number }
   | { type: "bend"; amount: number }
   | { type: "trim"; amount: number }
@@ -44,6 +45,10 @@ class DeckProcessor extends AudioWorkletProcessor {
   private slipPosition = 0
   private rate = 0
   private blocks = 0
+  /** A jump crossfades from where it left for a few ms, so seeks and sync snaps don't click. */
+  private fadeFrom = 0
+  private fadeLeft = 0
+  private readonly fadeFrames = Math.round(0.005 * sampleRate)
 
   constructor() {
     super()
@@ -76,7 +81,12 @@ class DeckProcessor extends AudioWorkletProcessor {
         if (message.instant) this.motor = 0
         break
       case "seek":
-        this.position = this.clampPosition(message.position * sampleRate)
+      case "seek-by":
+        if (this.length && this.motor > 0.01) {
+          this.fadeFrom = this.position
+          this.fadeLeft = this.fadeFrames
+        }
+        this.position = this.clampPosition(message.type === "seek" ? message.position * sampleRate : this.position + message.seconds * sampleRate)
         this.scratchTarget = this.position
         break
       case "tempo":
@@ -167,6 +177,13 @@ class DeckProcessor extends AudioWorkletProcessor {
 
         outLeft[i] = this.read(this.left, this.position)
         outRight[i] = this.read(this.right, this.position)
+        if (this.fadeLeft > 0) {
+          const old = this.fadeLeft / this.fadeFrames
+          outLeft[i] = outLeft[i] * (1 - old) + this.read(this.left, this.fadeFrom) * old
+          outRight[i] = outRight[i] * (1 - old) + this.read(this.right, this.fadeFrom) * old
+          this.fadeFrom = Math.min(Math.max(0, this.fadeFrom + rate), this.length - 1)
+          this.fadeLeft--
+        }
         this.position += rate
         if (this.slipActive) this.slipPosition += this.motor * this.tempo
 

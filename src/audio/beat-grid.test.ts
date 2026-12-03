@@ -53,6 +53,7 @@ test("finds an off-grid tempo, the beat and the downbeat in four-on-the-floor", 
     ...(n % 4 === 0 ? [{ time, gain: 0.8, kind: "snare" as const }] : []),
   ])
   const found = analyzeBeats(render(hits, 60), RATE)!
+  expect(found.beats).toBeNull()
   expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.02)
   expect(phaseError(found, bpm, 0.37)).toBeLessThan(0.012)
 })
@@ -92,6 +93,43 @@ test("doesn't settle on a related tempo when the bar accent is strong", () => {
   const found = analyzeBeats(render(hits, 45), RATE)!
   expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.02)
   expect(phaseError(found, bpm, 1.1)).toBeLessThan(0.012)
+})
+
+function beatsWithin(found: number[], truth: number[], tolerance: number) {
+  const inside = truth.filter((time) => time > 1 && time < truth[truth.length - 1] - 1)
+  const matched = inside.filter((time) => found.some((beat) => Math.abs(beat - time) < tolerance))
+  return matched.length / inside.length
+}
+
+test("follows a tempo change instead of forcing one grid", () => {
+  const truth: number[] = []
+  for (let time = 0.4; time < 24; time += 60 / 124) truth.push(time)
+  for (let time = truth[truth.length - 1] + 60 / 130; time < 48; time += 60 / 130) truth.push(time)
+  const hits: Hit[] = truth.flatMap((time, n) => [
+    { time, gain: n % 4 === 0 ? 1 : 0.7, kind: "kick" as const },
+    { time: time + 0.2, gain: 0.6, kind: "hat" as const },
+  ])
+  const found = analyzeBeats(render(hits, 48), RATE)!
+  expect(found.beats).not.toBeNull()
+  expect(beatsWithin(found.beats!, truth, 0.015)).toBeGreaterThan(0.95)
+  // The single grid the console uses follows the longer section exactly.
+  const first = Math.abs(found.bpm - 124) < 0.15
+  expect(first || Math.abs(found.bpm - 130) < 0.15).toBe(true)
+  const part = truth.filter((time) => (first ? time < 23 : time > 25))
+  const beat = 60 / found.bpm
+  const grid = part.map((time) => found.offset + Math.round((time - found.offset) / beat) * beat)
+  expect(beatsWithin(grid, part, 0.012)).toBeGreaterThan(0.95)
+})
+
+test("follows a beat that shifts between sections", () => {
+  const beat = 60 / 120
+  const truth: number[] = []
+  for (let time = 0.3; time < 20; time += beat) truth.push(time)
+  for (let time = truth[truth.length - 1] + beat * 1.5; time < 40; time += beat) truth.push(time)
+  const hits: Hit[] = truth.map((time, n) => ({ time, gain: n % 4 === 0 ? 1 : 0.7, kind: "kick" as const }))
+  const found = analyzeBeats(render(hits, 40), RATE)!
+  expect(found.beats).not.toBeNull()
+  expect(beatsWithin(found.beats!, truth, 0.015)).toBeGreaterThan(0.95)
 })
 
 test("returns nothing for audio too short to judge", () => {
