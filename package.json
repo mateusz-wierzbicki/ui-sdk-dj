@@ -2,6 +2,29 @@
   "name": "ui-sdk-dj",
   "private": true,
   "version": "0.0.0",
+  "description": "A two-deck DJ controller in the browser, built with UI SDK: beat sync, scratching, loops, effects and an agent bridge.",
+  "license": "MIT",
+  "author": "shadcndesign.com",
+  "homepage": "https://ui-sdk-dj.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mateusz-wierzbicki/ui-sdk-dj.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mateusz-wierzbicki/ui-sdk-dj/issues"
+  },
+  "keywords": [
+    "dj",
+    "web-audio",
+    "audioworklet",
+    "beat-detection",
+    "ui-sdk",
+    "react",
+    "webmcp"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

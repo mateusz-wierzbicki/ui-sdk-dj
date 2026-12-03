@@ -4,14 +4,18 @@ A two-deck DJ controller that runs in the browser, styled with the "next" design
 
 Built with Vite, React 19, Tailwind v4 and [UI SDK](https://ui-sdk.dev) `0.1.0-beta.23`, pinned exactly because it's in beta.
 
+Try it at https://ui-sdk-dj.vercel.app.
+
 ## Run it
+
+You need Node 22.12 or newer.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
+Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`. [CONTRIBUTING.md](CONTRIBUTING.md) covers pull requests and bug reports.
 
 ## Where things are
 
@@ -21,11 +25,11 @@ Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 - `src/styles/index.css` holds a snapshot of next's dark tokens (DS Manager version 85). `src/styles/console.css` styles the hardware.
 - The `ui-sdk` agent skill is installed in `.agents/skills/ui-sdk`, symlinked from `.claude/skills`.
 
-Live at https://ui-sdk-dj.vercel.app. Desktop only: the console renders at 1600×960 and scales to fit the window.
+Desktop only: the console renders at 1600×960 and scales to fit the window.
 
 ## Playing music
 
-The app opens with two tracks ready: **Behaviors First** on deck A and **Own Every Line** on deck B (both in `public/tracks`). Press Q or P to start.
+The app opens with two tracks ready: **Behaviors First** on deck A and **Own Every Line** on deck B, both by shadcndesign.com (in `public/tracks`, licensed CC BY 4.0). Press Q or P to start.
 
 Drop MP3s (or WAV, M4A, OGG, FLAC) on a deck to load them there, or anywhere else to add them to the library. Press **A** or **B** on a library row, turn Browse and press Load ◀ or ▶, or drag a row onto a deck. Files stay in your browser.
 
@@ -51,7 +55,7 @@ Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shif
 
 Beat grids come from the app's own analyzer (`src/audio/beat-grid.ts`, run in a worker). It tracks every beat from a spectral-flux onset curve, checks whether the song keeps one steady tempo, and if so fits one exact grid: tempo to about 0.01 BPM, beats to a few milliseconds, and the bar's downbeat. A song that really changes tempo gets the grid of its longest steady stretch. Each display shows a four-step beat counter. If a grid is off, press **Grid** on that deck's display: ‹ › move it 5 ms (1 ms with Shift), **Set 1** puts beat one at the playhead, the BPM field takes an exact tempo (steps of 0.01, 0.1 with Shift), **½×** and **2×** fix half or double readings (the downbeats stay put), **Tap** sets the tempo from your taps (and beat one, while playing), and **Reset** goes back to the analyzer's grid. A synced deck re-locks to the edited grid straight away.
 
-Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
+Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, [zustand](https://www.npmjs.com/package/zustand) for state.
 
 ## AI agents
 
@@ -69,3 +73,17 @@ then move the Crossfader from 0 to 100 in steps of 10.
 ```
 
 In any browser's console, `agent.snapshot()` lists the controls, and `await agent.act({ steps: [{ ref: "Deck 1 play or pause", action: "setPressed", args: [true] }] })` presses Play on deck A.
+
+## License
+
+The code is MIT licensed, see [LICENSE](LICENSE). Copyright (c) 2026 shadcndesign.com.
+
+The starter tracks in `public/tracks` are licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): reuse them freely with credit to shadcndesign.com. See [public/tracks/LICENSE.md](public/tracks/LICENSE.md).
+
+Third-party pieces keep their own licenses:
+
+- [UI SDK](https://ui-sdk.dev) (`@ui-sdk/core`, `@ui-sdk/react`) and the `ui-sdk` agent skill in `.agents/skills/ui-sdk`, copied from [vercel-labs/ui](https://github.com/vercel-labs/ui): Apache-2.0.
+- [Geist Mono](https://vercel.com/font) and [Instrument Sans](https://github.com/Instrument/instrument-sans) via Fontsource: SIL Open Font License 1.1.
+- [Hugeicons](https://hugeicons.com) free icons, signalsmith-stretch, music-metadata, React and zustand: MIT.
+
+The sampler sounds are synthesized in code (`src/audio/samples.ts`), so there are no sample files to credit.
