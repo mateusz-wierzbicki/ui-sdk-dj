@@ -1,11 +1,11 @@
 import { expect, test } from "vitest"
-import { analyzeBeats } from "./beat-grid"
+import { analyzeBeats, prepareForAnalysis } from "./beat-grid"
 
 const RATE = 11025
 
-type Hit = { time: number; gain: number; kind: "kick" | "snare" | "hat" }
+type Hit = { time: number; gain: number; kind: "kick" | "snare" | "hat" | "openhat" | "bass" }
 
-function render(hits: Hit[], seconds: number) {
+function render(hits: Hit[], seconds: number, RATE = 11025) {
   const out = new Float32Array(Math.floor(seconds * RATE))
   let seed = 3
   const noise = () => {
@@ -14,7 +14,7 @@ function render(hits: Hit[], seconds: number) {
   }
   for (const hit of hits) {
     const start = Math.round(hit.time * RATE)
-    const length = Math.round((hit.kind === "kick" ? 0.25 : 0.12) * RATE)
+    const length = Math.round((hit.kind === "kick" || hit.kind === "bass" ? 0.25 : 0.12) * RATE)
     for (let i = 0; i < length && start + i < out.length; i++) {
       const t = i / RATE
       const value =
@@ -22,7 +22,11 @@ function render(hits: Hit[], seconds: number) {
           ? Math.sin(2 * Math.PI * (50 * t + 60 * (1 - Math.exp(-t * 30)) / 30)) * Math.exp(-t * 12)
           : hit.kind === "snare"
             ? noise() * Math.exp(-t * 25) * 0.6
-            : noise() * Math.exp(-t * 70) * 0.25
+            : hit.kind === "openhat"
+              ? noise() * Math.exp(-t * 18) * 0.25
+              : hit.kind === "bass"
+                ? Math.sin(2 * Math.PI * 55 * t) * Math.min(1, t / 0.02) * Math.exp(-t * 4)
+                : noise() * Math.exp(-t * 70) * 0.25
       out[start + i] += value * hit.gain
     }
   }
@@ -130,6 +134,41 @@ test("follows a beat that shifts between sections", () => {
   const found = analyzeBeats(render(hits, 40), RATE)!
   expect(found.beats).not.toBeNull()
   expect(beatsWithin(found.beats!, truth, 0.015)).toBeGreaterThan(0.95)
+})
+
+test("keeps the grid on the kicks when the offbeats carry the bassline and loud hats", () => {
+  const bpm = 112
+  const hits = grid(bpm, 0.015, 60, (_, time) => [
+    { time, gain: 1, kind: "kick" },
+    { time: time + 30 / bpm, gain: 0.8, kind: "bass" },
+    { time: time + 30 / bpm, gain: 1.6, kind: "openhat" },
+  ])
+  const found = analyzeBeats(render(hits, 60), RATE)!
+  expect(Math.abs(found.bpm - bpm)).toBeLessThan(0.005)
+  expect(phaseError(found, bpm, 0.015)).toBeLessThan(0.003)
+})
+
+test("starts the bar on the song's first kick when every beat sounds alike", () => {
+  const bpm = 120
+  const hits = grid(bpm, 0.8, 40, (_, time) => [{ time, gain: 1, kind: "kick" }, { time: time + 0.25, gain: 0.6, kind: "hat" }])
+  const found = analyzeBeats(render(hits, 40), RATE)!
+  expect(phaseError(found, bpm, 0.8)).toBeLessThan(0.003)
+})
+
+test("finds the same grid whatever rate the browser decoded at", () => {
+  const bpm = 112
+  const hits = grid(bpm, 0.015, 40, (n, time) => [
+    { time, gain: n % 4 === 0 ? 1 : 0.8, kind: "kick" },
+    { time: time + 30 / bpm, gain: 1.5, kind: "openhat" },
+  ])
+  const at = (rate: number) => {
+    const prepared = prepareForAnalysis([render(hits, 40, rate)], rate)
+    return analyzeBeats(prepared.mono, prepared.sampleRate)!
+  }
+  const [a, b] = [at(44100), at(48000)]
+  expect(Math.abs(a.bpm - b.bpm)).toBeLessThan(0.005)
+  expect(Math.abs(a.offset - b.offset)).toBeLessThan(0.001)
+  expect(phaseError(b, bpm, 0.015)).toBeLessThan(0.003)
 })
 
 test("returns nothing for audio too short to judge", () => {

@@ -199,7 +199,12 @@ function beatPhase(onset: Float32Array, period: number) {
 }
 
 /** Which beat of four is the downbeat: the one where the bass hits hardest on average. */
-function downbeatIndex(low: Float32Array, fps: number, firstBeat: number, beat: number) {
+/**
+ * Which of the first four beats starts the bar: the one with the most bass. `preferred` (the
+ * song's first clear hit) wins unless another beat carries clearly more bass, since most songs
+ * open on beat one.
+ */
+function downbeatIndex(low: Float32Array, fps: number, firstBeat: number, beat: number, preferred?: number) {
   const sums = [0, 0, 0, 0]
   const counts = [0, 0, 0, 0]
   for (let n = 0; ; n++) {
@@ -210,12 +215,44 @@ function downbeatIndex(low: Float32Array, fps: number, firstBeat: number, beat: 
     sums[n % 4] += value
     counts[n % 4]++
   }
+  const mean = (k: number) => sums[k] / Math.max(1, counts[k])
   let best = 0
-  for (let k = 1; k < 4; k++) if (sums[k] / Math.max(1, counts[k]) > sums[best] / Math.max(1, counts[best]) * 1.04) best = k
+  for (let k = 1; k < 4; k++) if (mean(k) > mean(best) * 1.04) best = k
+  if (preferred !== undefined && mean(best) <= mean(preferred) * 1.15) return preferred
   return best
 }
 
-/** Finds a constant tempo to 0.005 BPM, the first beat to a few milliseconds, and the bar's downbeat. */
+/** Average low-band (kick) strength at the beats of a grid, within an optional time range. */
+function kickStrength(low: Float32Array, fps: number, first: number, beat: number, from = 0, to = Infinity) {
+  let sum = 0
+  let count = 0
+  for (let n = Math.ceil((from - first) / beat); ; n++) {
+    const time = first + n * beat
+    const frame = Math.round(time * fps)
+    if (time > to || frame >= low.length) break
+    if (frame < 0) continue
+    let value = 0
+    for (let f = Math.max(0, frame - 2); f <= Math.min(low.length - 1, frame + 2); f++) value = Math.max(value, low[f])
+    sum += value
+    count++
+  }
+  return count ? sum / count : 0
+}
+
+/**
+ * A beat tracker can lock onto the offbeat when the hi-hats or the bassline are as busy as the
+ * kicks. Beats belong on the kicks: the hits with the sharpest attacks and the most bass. The grid
+ * moves half a beat when the in-between points win on both together by a clear margin.
+ */
+function onKicks(low: Float32Array, fps: number, levels: Levels, first: number, beat: number, from = 0, to = Infinity) {
+  const on = kickStrength(low, fps, first, beat, from, to)
+  const off = kickStrength(low, fps, first + beat / 2, beat, from, to)
+  const hitOn = attackStrength(levels, first, beat, from, to)
+  const hitOff = attackStrength(levels, first + beat / 2, beat, from, to)
+  const offbeatWins = (hitOff / Math.max(hitOn, 1e-6)) * (off / Math.max(on, 1e-6))
+  return offbeatWins > 1.3 ? first + beat / 2 : first
+}
+
 /** Spreads each onset over a little time, so beats a few milliseconds early or late still count. */
 function localScore(onset: Float32Array, period: number) {
   const radius = Math.max(1, Math.round(period / 2))
@@ -381,9 +418,11 @@ const ATTACK_BLOCK = 0.0005
 const ATTACK_SEARCH = 0.035
 const ATTACK_OUTLIER = 0.004
 
-function snapToAttacks(mono: Float32Array, sampleRate: number, bpm: number, offset: number, from = 0, to = Infinity) {
+type Levels = { level: Float32Array; blockSeconds: number }
+
+/** Peak level in half-millisecond blocks: fine enough to see where a hit starts. */
+function blockLevels(mono: Float32Array, sampleRate: number): Levels {
   const size = Math.max(1, Math.round(sampleRate * ATTACK_BLOCK))
-  const blockSeconds = size / sampleRate
   const blocks = Math.floor(mono.length / size)
   const level = new Float32Array(blocks)
   for (let b = 0; b < blocks; b++) {
@@ -391,6 +430,52 @@ function snapToAttacks(mono: Float32Array, sampleRate: number, bpm: number, offs
     for (let k = b * size; k < (b + 1) * size; k++) peak = Math.max(peak, Math.abs(mono[k]))
     level[b] = peak
   }
+  return { level, blockSeconds: size / sampleRate }
+}
+
+/** How much the level jumps over what came just before it, at block j. */
+function jumpAt(level: Float32Array, j: number) {
+  let prior = 0
+  for (let k = j - 10; k < j - 2; k++) prior += (level[k] ?? 0) / 8
+  return { jump: (level[j] ?? 0) - prior, prior }
+}
+
+/** Average sharpest attack within 10 ms of each beat of a grid, within an optional time range. */
+function attackStrength({ level, blockSeconds }: Levels, first: number, beat: number, from = 0, to = Infinity) {
+  const reach = Math.round(0.01 / blockSeconds)
+  let sum = 0
+  let count = 0
+  for (let n = Math.ceil((from - first) / beat); ; n++) {
+    const time = first + n * beat
+    const center = Math.round(time / blockSeconds)
+    if (time > to || center + reach >= level.length) break
+    if (center - reach < 10) continue
+    let best = 0
+    for (let j = center - reach; j <= center + reach; j++) best = Math.max(best, jumpAt(level, j).jump)
+    sum += best
+    count++
+  }
+  return count ? sum / count : 0
+}
+
+/** The number of the first beat (counting from `first`) that lands on a clear hit. */
+function firstClearBeat({ level, blockSeconds }: Levels, first: number, beat: number) {
+  const reach = Math.round(0.01 / blockSeconds)
+  const jumps: number[] = []
+  for (let n = 0; ; n++) {
+    const center = Math.round((first + n * beat) / blockSeconds)
+    if (center + reach >= level.length) break
+    let best = 0
+    for (let j = Math.max(0, center - reach); j <= center + reach; j++) best = Math.max(best, jumpAt(level, j).jump)
+    jumps.push(best)
+  }
+  const median = [...jumps].sort((x, y) => x - y)[Math.floor(jumps.length / 2)] ?? 0
+  const found = jumps.findIndex((jump) => jump >= median * 0.6)
+  return Math.max(0, found)
+}
+
+function snapToAttacks({ level, blockSeconds }: Levels, bpm: number, offset: number, from = 0, to = Infinity) {
+  const blocks = level.length
   const beat = 60 / bpm
   const search = Math.round(ATTACK_SEARCH / blockSeconds)
   const hits: { index: number; time: number; jump: number }[] = []
@@ -401,9 +486,7 @@ function snapToAttacks(mono: Float32Array, sampleRate: number, bpm: number, offs
     let bestJump = 0
     let bestPrior = 0
     for (let j = center - search; j <= center + search; j++) {
-      let prior = 0
-      for (let k = j - 10; k < j - 2; k++) prior += level[k] / 8
-      const jump = level[j] - prior
+      const { jump, prior } = jumpAt(level, j)
       if (jump > bestJump) {
         best = j
         bestJump = jump
@@ -441,29 +524,25 @@ function snapToAttacks(mono: Float32Array, sampleRate: number, bpm: number, offs
 function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | null {
   if (mono.length < sampleRate * 4) return null
   const { onset, low, fps } = onsetEnvelope(mono, sampleRate)
+  const levels = blockLevels(mono, sampleRate)
   const tempo = bestTempo(onset, fps)
   if (!tempo.score) return null
   const tracked = trackBeats(onset, fps, tempo.bpm)
   const intervals = tracked.slice(1).map((time, i) => time - tracked[i])
   const median = [...intervals].sort((x, y) => x - y)[Math.floor(intervals.length / 2)]
-  if (tracked.length < 8 || !median) {
-    const period = (60 * fps) / tempo.bpm
-    const beat = 60 / tempo.bpm
-    const firstBeat = (beatPhase(onset, period) * period) / fps
-    const snapped = snapToAttacks(mono, sampleRate, tempo.bpm, firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat)
-    const bar = (60 / snapped.bpm) * 4
-    return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((snapped.offset % bar) + bar) % bar, beats: null, confidence: tempo.score }
-  }
-
+  /** One exact grid: beats on the kicks, on the attacks, and bar one on the song's first hit. */
   const steady = (bpm: number): BeatAnalysis => {
     const exact = Math.abs(bpm - tempo.bpm) < 0.05 ? tempo.bpm : bpm
-    const beat = 60 / exact
     const period = (60 * fps) / exact
-    const firstBeat = (beatPhase(onset, period) * period) / fps
-    const snapped = snapToAttacks(mono, sampleRate, exact, firstBeat + downbeatIndex(low, fps, firstBeat, beat) * beat)
-    const bar = (60 / snapped.bpm) * 4
-    return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((snapped.offset % bar) + bar) % bar, beats: null, confidence: tempo.score }
+    const firstBeat = onKicks(low, fps, levels, (beatPhase(onset, period) * period) / fps, 60 / exact)
+    const snapped = snapToAttacks(levels, exact, firstBeat)
+    const beat = 60 / snapped.bpm
+    const start = snapped.offset - Math.floor(snapped.offset / beat) * beat
+    const downbeat = start + downbeatIndex(low, fps, start, beat, firstClearBeat(levels, start, beat) % 4) * beat
+    const bar = beat * 4
+    return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((downbeat % bar) + bar) % bar, beats: null, confidence: tempo.score }
   }
+  if (tracked.length < 8 || !median) return steady(tempo.bpm)
 
   const line = fitLine(tracked)
   if (line.spread < STEADY_SECONDS) return steady(60 / line.slope)
@@ -471,14 +550,27 @@ function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | nu
   // Long sections that all sit on one straight line mean a steady song whose tracking wobbled in
   // a quiet or busy stretch; only long sections that disagree are a real tempo change or shift.
   const sections = sectionsOf(tracked)
+  // A stretch tracked on the offbeat is the same grid half a beat out, not a different grid.
+  for (const section of sections) {
+    const start = tracked[section.start]
+    const end = tracked[section.end - 1]
+    if (onKicks(low, fps, levels, start, section.slope, start, end) === start) continue
+    section.intercept += section.slope / 2
+    for (let i = section.start; i < section.end; i++) tracked[i] += section.slope / 2
+  }
   const long = sections.filter((section) => section.end - section.start >= LONG_SECTION_BEATS)
   const covered = long.reduce((sum, section) => sum + section.end - section.start, 0)
   if (long.length && covered >= tracked.length * 0.6) {
-    const points = long.flatMap((section) => Array.from({ length: section.end - section.start }, (_, k) => section.start + k))
-    const global = fitPoints(points.map((index) => ({ index, time: tracked[index] })))
+    // Number beats by time from the longest section, not by position in the list: a stray extra
+    // or missing beat in a break would otherwise put every later beat one number off.
+    const anchor = long.reduce((best, section) => (section.end - section.start > best.end - best.start ? section : best))
+    const anchorTime = anchor.intercept
+    const number = (time: number) => Math.round((time - anchorTime) / anchor.slope)
+    const points = long.flatMap((section) => Array.from({ length: section.end - section.start }, (_, k) => ({ index: number(tracked[section.start + k]), time: tracked[section.start + k] })))
+    const global = fitPoints(points)
     const agrees = long.every((section) => {
       const residuals = []
-      for (let i = section.start; i < section.end; i++) residuals.push(Math.abs(tracked[i] - (global.intercept + global.slope * i)))
+      for (let i = section.start; i < section.end; i++) residuals.push(Math.abs(tracked[i] - (global.intercept + global.slope * number(tracked[i]))))
       residuals.sort((x, y) => x - y)
       return residuals[Math.floor(residuals.length * 0.9)] < STEADY_SONG_SECONDS
     })
@@ -502,26 +594,39 @@ function analyzeBeats(mono: Float32Array, sampleRate: number): BeatAnalysis | nu
   const longest = sections.reduce((best, section) => (section.end - section.start > best.end - best.start ? section : best))
   const downbeat = longest.start + ((((first - longest.start) % 4) + 4) % 4)
   const fitted = longest.intercept + longest.slope * (downbeat - longest.start)
-  const snapped = snapToAttacks(mono, sampleRate, 60 / longest.slope, fitted, beats[longest.start], beats[longest.end - 1])
+  const snapped = snapToAttacks(levels, 60 / longest.slope, fitted, beats[longest.start], beats[longest.end - 1])
   const offset = snapped.offset
   const snappedBar = (60 / snapped.bpm) * 4
   return { bpm: Math.round(snapped.bpm * 1000) / 1000, offset: ((offset % snappedBar) + snappedBar) % snappedBar, beats, confidence: tempo.score }
 }
 
-/** Mono at a lower rate is plenty for finding beats and keeps the work small. */
+const ANALYSIS_RATE = 11025
+
+/**
+ * Mono at exactly 11025 Hz: plenty for finding beats, and the same on every computer, whether the
+ * browser decoded the song at 44.1 kHz, 48 kHz or anything else. Each output sample averages the
+ * input over one output period centred on its own time, which also filters out what can't be kept.
+ */
 function prepareForAnalysis(channels: Float32Array[], sampleRate: number) {
-  const factor = Math.max(1, Math.floor(sampleRate / 11025))
-  const length = Math.floor(channels[0].length / factor)
+  const length = channels[0].length
   const mono = new Float32Array(length)
-  for (let i = 0; i < length; i++) {
-    let sum = 0
-    for (let j = 0; j < factor; j++) {
-      const index = i * factor + j
-      for (const channel of channels) sum += channel[index]
-    }
-    mono[i] = sum / (factor * channels.length)
+  for (const channel of channels) for (let i = 0; i < length; i++) mono[i] += channel[i] / channels.length
+  if (sampleRate <= ANALYSIS_RATE) return { mono, sampleRate }
+  const step = sampleRate / ANALYSIS_RATE
+  const sum = new Float64Array(length + 1)
+  for (let i = 0; i < length; i++) sum[i + 1] = sum[i] + mono[i]
+  const until = (x: number) => {
+    const clamped = Math.min(Math.max(0, x), length)
+    const whole = Math.floor(clamped)
+    return sum[whole] + (whole < length ? (clamped - whole) * mono[whole] : 0)
   }
-  return { mono, sampleRate: sampleRate / factor }
+  const out = new Float32Array(Math.floor(length / step))
+  for (let i = 0; i < out.length; i++) {
+    const from = i * step - step / 2
+    const to = from + step
+    out[i] = (until(to) - until(from)) / step
+  }
+  return { mono: out, sampleRate: ANALYSIS_RATE }
 }
 
 export { analyzeBeats, prepareForAnalysis, type BeatAnalysis }
