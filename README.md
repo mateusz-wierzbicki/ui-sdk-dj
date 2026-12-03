@@ -49,7 +49,7 @@ Crossfader ← →, browse ↑ ↓, load to deck A / B [ ], effects F. Hold Shif
 - Mixer: 3-band EQ with kills, a bipolar filter, channel faders (Shift+fader starts and stops the deck), crossfader, Filter Fade, master level.
 - Headphones: press Back (or the gear) to choose a second output device for CUE. Chrome and Edge only.
 
-Beat grids come from the app's own analyzer (`src/audio/beat-grid.ts`, run in a worker): tempo to about 0.01 BPM, beats to a few milliseconds, and the bar's downbeat. Each display shows a four-step beat counter.
+Beat grids come from the app's own analyzer (`src/audio/beat-grid.ts`, run in a worker): tempo to about 0.01 BPM, beats to a few milliseconds, and the bar's downbeat. Each display shows a four-step beat counter. If a grid is off, press **Grid** on that deck's display: ‹ › move it 5 ms (1 ms with Shift), **Set 1** puts beat one at the playhead, the BPM field takes an exact tempo (steps of 0.01, 0.1 with Shift), **½×** and **2×** fix half or double readings, **Tap** sets the tempo from your taps (and beat one, while playing), and **Reset** goes back to the analyzer's grid. A synced deck re-locks to the edited grid straight away.
 
 Libraries: [signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) for key lock, [music-metadata](https://www.npmjs.com/package/music-metadata) for tags, zustand for state. All MIT.
 

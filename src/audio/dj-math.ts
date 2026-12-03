@@ -103,6 +103,37 @@ function doubleLoop(loop: Loop, duration: number): Loop {
 
 type DeckClock = { grid: BeatGrid; position: number; rate: number }
 
+/** Keeps the first downbeat between zero and one bar, so the same grid always looks the same. */
+function normalizeGrid(grid: BeatGrid): BeatGrid {
+  const bar = beatLength(grid) * 4
+  return { bpm: grid.bpm, offset: ((grid.offset % bar) + bar) % bar }
+}
+
+/** A new tempo that leaves the beat nearest the playhead, and its place in the bar, where it was. */
+function gridWithBpm(grid: BeatGrid, bpm: number, anchor: number): BeatGrid {
+  const beats = Math.round((anchor - grid.offset) / beatLength(grid))
+  const fixed = grid.offset + beats * beatLength(grid)
+  const inBar = ((beats % 4) + 4) % 4
+  return normalizeGrid({ bpm, offset: fixed - inBar * (60 / bpm) })
+}
+
+/** Tempo and downbeat from tap positions in track seconds; the first tap is beat one. */
+function gridFromTaps(taps: number[]): BeatGrid | null {
+  if (taps.length < 4) return null
+  const n = taps.length
+  const meanIndex = (n - 1) / 2
+  const meanTap = taps.reduce((sum, tap) => sum + tap, 0) / n
+  let covariance = 0
+  let variance = 0
+  taps.forEach((tap, index) => {
+    covariance += (index - meanIndex) * (tap - meanTap)
+    variance += (index - meanIndex) ** 2
+  })
+  const beat = covariance / variance
+  if (!(beat > 60 / 220 && beat < 60 / 50)) return null
+  return normalizeGrid({ bpm: Math.round((60 / beat) * 100) / 100, offset: meanTap - meanIndex * beat })
+}
+
 const TIME_FACTORS = [1, 0.5, 2] as const
 
 /** Same, half or double time: whichever needs the smallest tempo change to match. */
@@ -187,7 +218,10 @@ export {
   keylockSemitones,
   masterGain,
   nextTempoRange,
+  gridFromTaps,
+  gridWithBpm,
   matchFactor,
+  normalizeGrid,
   matchedRate,
   pitchToRate,
   rangeFor,

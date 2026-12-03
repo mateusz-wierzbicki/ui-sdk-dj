@@ -11,7 +11,10 @@ import {
   jogDegreesToSeconds,
   keylockSemitones,
   nextTempoRange,
+  gridFromTaps,
+  gridWithBpm,
   matchFactor,
+  normalizeGrid,
   matchedRate,
   pitchToRate,
   rangeFor,
@@ -102,4 +105,28 @@ test("tempo range widens to fit a synced rate", () => {
   expect(rangeFor(1.04, 0.1)).toBe(0.1)
   expect(rangeFor(1.12, 0.1)).toBe(0.16)
   expect(rangeFor(0.7, 0.06)).toBe(0.5)
+})
+
+test("grid edits keep the beat under the playhead in place", () => {
+  expect(normalizeGrid({ bpm: 120, offset: 5.1 }).offset).toBeCloseTo(1.1)
+  expect(normalizeGrid({ bpm: 120, offset: -0.3 }).offset).toBeCloseTo(1.7)
+
+  const grid = { bpm: 120, offset: 0.25 }
+  const faster = gridWithBpm(grid, 124, 10.3)
+  const nearest = 10.25
+  const beatsFromNew = (nearest - faster.offset) / (60 / 124)
+  expect(Math.abs(beatsFromNew - Math.round(beatsFromNew))).toBeLessThan(1e-9)
+  expect(((Math.round((nearest - grid.offset) / 0.5) % 4) + 4) % 4).toBe(((Math.round(beatsFromNew) % 4) + 4) % 4)
+})
+
+test("tapping along sets the tempo and puts beat one on the first tap", () => {
+  const beat = 60 / 128
+  const taps = [3.01, 3.01 + beat - 0.008, 3.01 + 2 * beat + 0.006, 3.01 + 3 * beat - 0.004, 3.01 + 4 * beat + 0.003]
+  const grid = gridFromTaps(taps)!
+  expect(Math.abs(grid.bpm - 128)).toBeLessThan(0.6)
+  const bar = (60 / grid.bpm) * 4
+  const fromFirst = ((3.01 - grid.offset) % bar + bar) % bar
+  expect(Math.min(fromFirst, bar - fromFirst)).toBeLessThan(0.01)
+  expect(gridFromTaps([1, 1.5, 2])).toBeNull()
+  expect(gridFromTaps([1, 1, 1, 1])).toBeNull()
 })

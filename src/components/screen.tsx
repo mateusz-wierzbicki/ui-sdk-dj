@@ -1,10 +1,13 @@
-import { useEffect, useRef, type ChangeEvent } from "react"
+import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Add01Icon, KeyboardIcon, MusicNote03Icon } from "@hugeicons/core-free-icons"
 import { Button } from "@ui-sdk/react/button"
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
+import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/react/number-input"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { Toggle } from "@ui-sdk/react/toggle"
+import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@ui-sdk/react/toolbar"
 import { formatTime } from "../audio/dj-math"
 import {
   addToLibrary,
@@ -12,7 +15,13 @@ import {
   browse,
   effectiveBpm,
   loadTrack,
+  nudgeGrid,
   position,
+  resetGrid,
+  scaleGridBpm,
+  setDownbeatHere,
+  setGridBpm,
+  tapTempo,
   refreshOutputDevices,
   seekTo,
   setHeadphoneDevice,
@@ -97,9 +106,17 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
   const bpm = effectiveBpm(deck)
   const pitch = (state.rate - 1) * 100
   const fxActive = state.fxTypes.filter((_, index) => state.fxOn[index])
+  const [editingGrid, setEditingGrid] = useState(false)
+  const editing = editingGrid && Boolean(track)
 
   return (
-    <section className="display" data-deck={deck + 1} data-drop-deck={deck} aria-label={`Deck ${deck + 1} display`}>
+    <section
+      className="display"
+      data-deck={deck + 1}
+      data-drop-deck={deck}
+      data-editing={editing ? "" : undefined}
+      aria-label={`Deck ${deck + 1} display`}
+    >
       <header className="display-head">
         <span className="display-art" aria-hidden>
           {track?.artwork ? <img src={track.artwork} alt="" /> : <HugeiconsIcon icon={MusicNote03Icon} strokeWidth={1.8} />}
@@ -108,6 +125,15 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
           <strong>{state.loading ? `Loading ${state.loading}…` : (track?.title ?? "No track loaded")}</strong>
           <span>{state.error ?? (track ? track.artist || "Unknown artist" : "Drop an MP3 here, or load one from the library")}</span>
         </span>
+        <Toggle
+          className="grid-toggle"
+          aria-label={`Deck ${deck + 1} grid edit`}
+          pressed={editing}
+          disabled={!track}
+          onPressedChange={setEditingGrid}
+        >
+          Grid
+        </Toggle>
         <span className="beat-meter" ref={meterRef} aria-hidden>
           <i />
           <i />
@@ -136,6 +162,9 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
           }
         }}
       />
+      {editing ? (
+        <GridTools deck={deck} />
+      ) : (
       <footer className="display-status">
         <span className="display-time" ref={elapsedRef}>0:00.0</span>
         <span className="display-time display-time-dim" ref={remainingRef}>−0:00.0</span>
@@ -152,7 +181,94 @@ function DeckDisplay({ deck }: { deck: DeckIndex }) {
           {fxActive.length ? fxActive.join(" · ") : "FX off"} <em>{beatsLabel(state.fxBeats)}</em>
         </span>
       </footer>
+      )}
     </section>
+  )
+}
+
+const NUDGE_SECONDS = 0.005
+const FINE_NUDGE_SECONDS = 0.001
+
+/** Fixes a beat grid by hand: move it, set beat one, set or tap the tempo, or go back to the analyzer's. */
+function GridTools({ deck }: { deck: DeckIndex }) {
+  const grid = useDj((store) => store.decks[deck].track?.grid ?? null)
+  const auto = useDj((store) => store.decks[deck].track?.autoGrid ?? null)
+  const name = `Deck ${deck + 1}`
+  const edited = Boolean(grid && auto && (grid.bpm !== auto.bpm || Math.abs(grid.offset - auto.offset) > 1e-6))
+
+  return (
+    <Toolbar className="grid-tools" aria-label={`${name} grid`}>
+      <ToolbarGroup className="grid-group" aria-label="Move the grid">
+        <ToolbarButton
+          className="grid-button"
+          aria-label={`${name} grid earlier`}
+          title="Move the grid earlier (Shift: 1 ms)"
+          onClick={(event) => nudgeGrid(deck, -(event.shiftKey ? FINE_NUDGE_SECONDS : NUDGE_SECONDS))}
+        >
+          ‹
+        </ToolbarButton>
+        <ToolbarButton
+          className="grid-button"
+          aria-label={`${name} grid later`}
+          title="Move the grid later (Shift: 1 ms)"
+          onClick={(event) => nudgeGrid(deck, event.shiftKey ? FINE_NUDGE_SECONDS : NUDGE_SECONDS)}
+        >
+          ›
+        </ToolbarButton>
+      </ToolbarGroup>
+      <ToolbarButton
+        className="grid-button grid-text"
+        aria-label={`${name} set downbeat here`}
+        title="Put beat one of the bar at the playhead"
+        onClick={() => setDownbeatHere(deck)}
+      >
+        Set 1
+      </ToolbarButton>
+      <ToolbarSeparator className="grid-separator" />
+      <NumberInput
+        className="grid-bpm"
+        value={grid?.bpm ?? null}
+        min={40}
+        max={250}
+        step={0.01}
+        largeStep={0.1}
+        format={{ minimumFractionDigits: 2, maximumFractionDigits: 3 }}
+        onValueChange={(value) => {
+          if (value !== null && value !== grid?.bpm) setGridBpm(deck, value)
+        }}
+      >
+        <NumberInputGroup className="grid-bpm-group">
+          <NumberInputDecrement className="grid-button" aria-label={`${name} BPM down`}>
+            −
+          </NumberInputDecrement>
+          <NumberInputControl className="grid-bpm-input" aria-label={`${name} BPM`} />
+          <NumberInputIncrement className="grid-button" aria-label={`${name} BPM up`}>
+            +
+          </NumberInputIncrement>
+        </NumberInputGroup>
+      </NumberInput>
+      <ToolbarButton className="grid-button grid-text" aria-label={`${name} half BPM`} onClick={() => scaleGridBpm(deck, 0.5)}>
+        ½×
+      </ToolbarButton>
+      <ToolbarButton className="grid-button grid-text" aria-label={`${name} double BPM`} onClick={() => scaleGridBpm(deck, 2)}>
+        2×
+      </ToolbarButton>
+      <ToolbarSeparator className="grid-separator" />
+      <ToolbarButton
+        className="grid-button grid-text"
+        aria-label={`${name} tap tempo`}
+        title="Tap on the beat; while playing, the first tap is beat one"
+        onPointerDown={() => tapTempo(deck)}
+        onKeyDown={(event) => {
+          if ((event.key === " " || event.key === "Enter") && !event.repeat) tapTempo(deck)
+        }}
+      >
+        Tap
+      </ToolbarButton>
+      <ToolbarButton className="grid-button grid-text" aria-label={`${name} reset grid`} disabled={!edited} onClick={() => resetGrid(deck)}>
+        Reset
+      </ToolbarButton>
+    </Toolbar>
   )
 }
 

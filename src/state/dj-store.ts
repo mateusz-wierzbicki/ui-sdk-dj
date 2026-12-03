@@ -7,9 +7,12 @@ import {
   doubleLoop,
   halveLoop,
   jogDegreesToSeconds,
+  gridFromTaps,
+  gridWithBpm,
   matchFactor,
   matchedRate,
   nextTempoRange,
+  normalizeGrid,
   pitchToRate,
   rangeFor,
   syncOffset,
@@ -30,6 +33,8 @@ type LoadedTrack = {
   artwork: string | null
   duration: number
   grid: BeatGrid | null
+  /** The analyzer's grid, kept so a manual edit can be undone. */
+  autoGrid: BeatGrid | null
   analyzing: boolean
   waveform: Waveform
 }
@@ -234,6 +239,7 @@ async function loadTrack(deck: DeckIndex, libraryId: string) {
         artwork: entry.artwork,
         duration: buffer.duration,
         grid: null,
+        autoGrid: null,
         analyzing: true,
         waveform,
       },
@@ -252,7 +258,7 @@ async function loadTrack(deck: DeckIndex, libraryId: string) {
     const grid = await detectBeatGrid(buffer)
     if (getDeck(deck).track?.id !== entry.id) return
     updateDeck(deck, (state) => ({
-      track: state.track ? { ...state.track, grid, analyzing: false } : null,
+      track: state.track ? { ...state.track, grid, autoGrid: grid, analyzing: false } : null,
       cuePoint: state.cuePoint === 0 && grid ? grid.offset : state.cuePoint,
     }))
     if (grid) patchLibrary(entry.id, { bpm: grid.bpm })
@@ -403,6 +409,63 @@ function pressSync(deck: DeckIndex, shift: boolean) {
   applyRate(deck)
   if (getDeck(other(deck)).playing) alignToLeader(deck, getDeck(deck).playing ? 1 : 4)
   startPhaseLock()
+}
+
+/* ---------- beat grid editing ---------- */
+
+const FALLBACK_GRID: BeatGrid = { bpm: 120, offset: 0 }
+
+function editGrid(deck: DeckIndex, make: (grid: BeatGrid) => BeatGrid | null) {
+  const track = getDeck(deck).track
+  if (!track) return
+  const made = make(track.grid ?? FALLBACK_GRID)
+  if (!made || !(made.bpm >= 40 && made.bpm <= 250)) return
+  const grid = normalizeGrid(made)
+  updateDeck(deck, (state) => ({ track: state.track ? { ...state.track, grid } : null }))
+  patchLibrary(track.id, { bpm: grid.bpm })
+  applyRate(deck)
+}
+
+function nudgeGrid(deck: DeckIndex, seconds: number) {
+  editGrid(deck, (grid) => ({ ...grid, offset: grid.offset + seconds }))
+}
+
+function setDownbeatHere(deck: DeckIndex) {
+  editGrid(deck, (grid) => ({ ...grid, offset: position(deck) }))
+}
+
+function setGridBpm(deck: DeckIndex, bpm: number) {
+  editGrid(deck, (grid) => gridWithBpm(grid, Math.round(bpm * 1000) / 1000, position(deck)))
+}
+
+function scaleGridBpm(deck: DeckIndex, factor: number) {
+  editGrid(deck, (grid) => gridWithBpm(grid, grid.bpm * factor, position(deck)))
+}
+
+function resetGrid(deck: DeckIndex) {
+  const auto = getDeck(deck).track?.autoGrid
+  if (auto) editGrid(deck, () => auto)
+}
+
+const TAP_GAP_MS = 2000
+const taps: [{ at: number; position: number }[], { at: number; position: number }[]] = [[], []]
+
+/** Tap along: while playing, taps set tempo and beat one; while paused they set the tempo only. */
+function tapTempo(deck: DeckIndex) {
+  const state = getDeck(deck)
+  if (!state.track) return
+  const now = performance.now()
+  const list = taps[deck]
+  if (list.length && now - list[list.length - 1].at > TAP_GAP_MS) list.length = 0
+  list.push({ at: now, position: position(deck) })
+  if (list.length > 16) list.shift()
+  if (list.length < 4) return
+  if (state.playing) {
+    editGrid(deck, () => gridFromTaps(list.map((tap) => tap.position)))
+    return
+  }
+  const fromClock = gridFromTaps(list.map((tap) => tap.at / 1000))
+  if (fromClock) editGrid(deck, (grid) => gridWithBpm(grid, fromClock.bpm / state.rate, position(deck)))
 }
 
 /* ---------- phase lock ---------- */
@@ -857,6 +920,12 @@ export {
   setPadMode,
   seekTo,
   setPitch,
+  nudgeGrid,
+  setDownbeatHere,
+  setGridBpm,
+  scaleGridBpm,
+  resetGrid,
+  tapTempo,
   setSamplerFile,
   toggleFx,
   cyclePanel,

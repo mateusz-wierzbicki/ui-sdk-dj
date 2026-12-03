@@ -1239,7 +1239,7 @@
 
 .display-head {
   display: grid;
-  grid-template-columns: 38px 1fr auto auto;
+  grid-template-columns: 38px 1fr auto auto auto;
   align-items: center;
   gap: 11px;
   min-width: 0;
@@ -1983,4 +1983,119 @@
 .beat-meter[data-beat="2"] i:nth-child(3),
 .beat-meter[data-beat="3"] i:nth-child(4) {
   background: color-mix(in oklab, var(--deck) 60%, oklch(0.3 0.003 265));
+}
+
+/* ---------- beat grid editing ---------- */
+
+.display[data-editing] {
+  grid-template-rows: 38px minmax(0, 1fr) 24px 28px;
+}
+
+.grid-toggle {
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid rgb(0 0 0 / 0.5);
+  border-radius: 7px;
+  background: var(--key-gradient);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 0 rgb(0 0 0 / 0.55);
+  color: var(--label);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 620;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  outline: none;
+}
+
+.grid-toggle[data-pressed] {
+  color: var(--primary-foreground);
+  background: var(--deck);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 0 12px color-mix(in oklab, var(--deck) 40%, transparent);
+}
+
+.grid-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.grid-toggle:focus-visible,
+.grid-button:focus-visible,
+.grid-bpm-input:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+.grid-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.grid-group,
+.grid-bpm-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.grid-button {
+  height: 26px;
+  min-width: 26px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border: 1px solid rgb(0 0 0 / 0.5);
+  border-radius: 7px;
+  background: var(--key-gradient);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1px 0 rgb(0 0 0 / 0.55);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+}
+
+.grid-button:active {
+  translate: 0 1px;
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.5);
+}
+
+.grid-button[data-disabled],
+.grid-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.grid-text {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.grid-bpm-input {
+  width: 66px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid rgb(0 0 0 / 0.5);
+  border-radius: 7px;
+  background: var(--field);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 0 rgb(255 255 255 / 0.05);
+  color: var(--deck);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+}
+
+.grid-separator {
+  width: 1px;
+  align-self: stretch;
+  margin: 3px 2px;
+  background: oklch(1 0 0 / 0.08);
 }
