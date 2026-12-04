@@ -1,5 +1,5 @@
 import { HugeiconsIcon } from "@hugeicons/react"
-import { GithubIcon, StarIcon } from "@hugeicons/core-free-icons"
+import { GithubIcon } from "@hugeicons/core-free-icons"
 import { useEffect, useState } from "react"
 
 const REPO = "mateusz-wierzbicki/ui-sdk-dj"
@@ -61,12 +61,13 @@ function useRollUp(target: number | null) {
   return target === null ? null : shown
 }
 
+/** Three LCD digits: the exact count up to 999, then thousands ("1K", "12K"). */
 function readout(stars: number | null) {
-  if (stars === null) return "----"
-  return stars < 10000 ? String(stars) : `${Math.floor(stars / 1000)}K`
+  if (stars === null) return "---"
+  return stars < 1000 ? String(stars) : `${Math.min(999, Math.floor(stars / 1000))}K`
 }
 
-/** A compact key in the corner: the GitHub mark and the repo's star count on a small LCD. */
+/** A key the size of Key Lock: the GitHub mark and the repo's star count on a tiny LCD. */
 function GithubPlate() {
   const stars = useStars()
   const shown = useRollUp(stars)
@@ -78,13 +79,10 @@ function GithubPlate() {
       rel="noopener noreferrer"
       aria-label={stars === null ? "UI SDK DJ on GitHub" : `UI SDK DJ on GitHub, ${stars} ${stars === 1 ? "star" : "stars"}`}
     >
-      <HugeiconsIcon className="github-plate-mark" icon={GithubIcon} size={15} strokeWidth={1.7} aria-hidden />
+      <HugeiconsIcon className="github-plate-mark" icon={GithubIcon} size={13} strokeWidth={1.8} aria-hidden />
       <span className="star-lcd" aria-hidden>
-        <HugeiconsIcon className="star-lcd-icon" icon={StarIcon} size={9} strokeWidth={2.2} />
-        <span className="star-lcd-digits">
-          <span className="star-lcd-ghost">8888</span>
-          <span className="star-lcd-value">{readout(shown)}</span>
-        </span>
+        <span className="star-lcd-ghost">888</span>
+        <span className="star-lcd-value">{readout(shown)}</span>
       </span>
     </a>
   )
