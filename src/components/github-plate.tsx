@@ -67,7 +67,7 @@ function readout(stars: number | null) {
   return stars < 1000 ? String(stars) : `${Math.min(999, Math.floor(stars / 1000))}K`
 }
 
-/** A key the size of Key Lock: the GitHub mark and the repo's star count on a tiny LCD. */
+/** A key as wide as Key Lock: the GitHub mark on top, the repo's star count on a small LCD below. */
 function GithubPlate() {
   const stars = useStars()
   const shown = useRollUp(stars)
@@ -79,7 +79,7 @@ function GithubPlate() {
       rel="noopener noreferrer"
       aria-label={stars === null ? "UI SDK DJ on GitHub" : `UI SDK DJ on GitHub, ${stars} ${stars === 1 ? "star" : "stars"}`}
     >
-      <HugeiconsIcon className="github-plate-mark" icon={GithubIcon} size={13} strokeWidth={1.8} aria-hidden />
+      <HugeiconsIcon className="github-plate-mark" icon={GithubIcon} size={17} strokeWidth={1.6} aria-hidden />
       <span className="star-lcd" aria-hidden>
         <span className="star-lcd-ghost">888</span>
         <span className="star-lcd-value">{readout(shown)}</span>
