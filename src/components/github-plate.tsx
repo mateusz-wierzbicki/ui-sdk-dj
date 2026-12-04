@@ -66,31 +66,25 @@ function readout(stars: number | null) {
   return stars < 10000 ? String(stars) : `${Math.floor(stars / 1000)}K`
 }
 
-/** The left deck's plate: a star counter on a small LCD, and the way to the source code. */
+/** A compact key in the corner: the GitHub mark and the repo's star count on a small LCD. */
 function GithubPlate() {
   const stars = useStars()
   const shown = useRollUp(stars)
   return (
     <a
-      className="github-plate"
+      className="led-button github-plate"
       href={REPO_URL}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={stars === null ? "UI SDK DJ on GitHub" : `UI SDK DJ on GitHub, ${stars} ${stars === 1 ? "star" : "stars"}`}
     >
-      <span className="print print-dim" aria-hidden>
-        Open source
-      </span>
+      <HugeiconsIcon className="github-plate-mark" icon={GithubIcon} size={15} strokeWidth={1.7} aria-hidden />
       <span className="star-lcd" aria-hidden>
-        <HugeiconsIcon className="star-lcd-icon" icon={StarIcon} size={11} strokeWidth={2} />
+        <HugeiconsIcon className="star-lcd-icon" icon={StarIcon} size={9} strokeWidth={2.2} />
         <span className="star-lcd-digits">
           <span className="star-lcd-ghost">8888</span>
           <span className="star-lcd-value">{readout(shown)}</span>
         </span>
-      </span>
-      <span className="led-button link-key" aria-hidden>
-        <HugeiconsIcon icon={GithubIcon} size={15} strokeWidth={1.7} />
-        GitHub
       </span>
     </a>
   )

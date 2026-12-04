@@ -115,14 +115,10 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
         <div className="rail-spacer" />
         {side === "right" ? (
           <div className="model-plate">
-            <span className="print print-dim">Performance</span>
-            <span className="print print-dim">DJ controller</span>
-            <strong>UI SDK DJ</strong>
-          </div>
-        ) : (
-          <div className="model-plate">
             <GithubPlate />
           </div>
+        ) : (
+          <div className="model-plate" aria-hidden />
         )}
       </div>
 
