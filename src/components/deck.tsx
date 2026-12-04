@@ -20,6 +20,7 @@ import {
   type PadMode,
 } from "../state/dj-store"
 import { Fader } from "./fader"
+import { GithubPlate } from "./github-plate"
 import { JogWheel } from "./jog-wheel"
 import { MomentaryButton } from "./momentary-button"
 import { ShiftButton, ShiftLabel } from "./shift"
@@ -119,7 +120,9 @@ function Deck({ deck, side }: { deck: DeckNumber; side: "left" | "right" }) {
             <strong>UI SDK DJ</strong>
           </div>
         ) : (
-          <div className="model-plate" aria-hidden />
+          <div className="model-plate">
+            <GithubPlate />
+          </div>
         )}
       </div>
 

@@ -1,6 +1,6 @@
 # UI SDK DJ
 
-A two-deck DJ controller that runs in the browser, styled with the "next" design system from DS Manager. Drop in MP3s and mix them: play, cue, sync, scratch, loop, add effects and blend with EQ, filter and crossfader.
+A two-deck DJ controller that runs in the browser, styled with the [UI SDK DJ design system](https://manager.shadcndesign.com/s/83bEavwL6Mx4ApwRXrF1TA) from DS Manager. Drop in MP3s and mix them: play, cue, sync, scratch, loop, add effects and blend with EQ, filter and crossfader.
 
 Built with Vite, React 19, Tailwind v4 and [UI SDK](https://ui-sdk.dev) `0.1.0-beta.23`, pinned exactly because it's in beta.
 
@@ -17,12 +17,16 @@ npm run dev
 
 Other scripts: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`. [CONTRIBUTING.md](CONTRIBUTING.md) covers pull requests and bug reports.
 
+## Design system
+
+The look comes from the [UI SDK DJ design system](https://manager.shadcndesign.com/s/83bEavwL6Mx4ApwRXrF1TA) in DS Manager: a dark, neutral shadcn/ui system with Instrument Sans and Geist Mono, a 0.625rem radius, Hugeicons, OKLCH colour tokens and soft gradients with inset highlights. The console doesn't install shadcn/ui. Its controls come from UI SDK, unstyled, and the system's tokens, fonts and component styles were read through DS Manager's MCP server and rebuilt in CSS on top of them. Open the link to browse the system, or fork it for your own project.
+
 ## Where things are
 
 - `src/primitives/knob.ts` and `src/primitives/jog-wheel.ts` are custom UI SDK primitives, since UI SDK ships no rotary knob or jog wheel. Both use the slider role. The knob turns on a vertical or horizontal drag, on arrow keys, Page Up/Down and Home/End, and a double click resets it to center. The jog wheel follows a circular drag and nudges with the arrow keys.
 - Faders use UI SDK `Slider`. Lit buttons and the pad mode row use `Toggle` and `ToggleGroup`. Pads, Cue, Load and Back use `Button`.
 - Shift: hold the Shift key, or tap a deck's SHIFT button to arm it for the next control (it lets go by itself). The small colored labels show what Shift does on each control.
-- `src/styles/index.css` holds a snapshot of next's dark tokens (DS Manager version 85). `src/styles/console.css` styles the hardware.
+- `src/styles/index.css` holds a snapshot of the UI SDK DJ design system's dark tokens. `src/styles/console.css` styles the hardware.
 - The `ui-sdk` agent skill is installed in `.agents/skills/ui-sdk`, symlinked from `.claude/skills`.
 
 Desktop only: the console renders at 1600×960 and scales to fit the window.

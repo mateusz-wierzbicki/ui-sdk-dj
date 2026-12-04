@@ -2,7 +2,7 @@
 @import "tailwindcss";
 @import "./console.css";
 
-/* Snapshot of the "next" system's dark theme from DS Manager (version 85). */
+/* Snapshot of the UI SDK DJ design system's dark theme from DS Manager: https://manager.shadcndesign.com/s/83bEavwL6Mx4ApwRXrF1TA */
 :root {
   --background: oklch(0.2301 0.0025 247.933);
   --foreground: oklch(0.9 0.004 265);

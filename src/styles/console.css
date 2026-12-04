@@ -203,6 +203,92 @@
   color: var(--foreground);
 }
 
+.github-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+/* A small LCD: lit digits over faint unlit segments, like the deck displays. */
+.star-lcd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 74px;
+  height: 28px;
+  padding: 0 8px 0 7px;
+  border-radius: 6px;
+  background: oklch(0.145 0.003 265);
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.7),
+    0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+.star-lcd-icon {
+  flex: none;
+  color: var(--deck);
+  filter: drop-shadow(0 0 4px color-mix(in oklab, var(--deck) 60%, transparent));
+}
+
+.star-lcd-digits {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 560;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.star-lcd-ghost {
+  color: oklch(1 0 0 / 0.05);
+}
+
+.star-lcd-value {
+  position: absolute;
+  inset: 0;
+  text-align: right;
+  color: var(--deck);
+  text-shadow: 0 0 8px color-mix(in oklab, var(--deck) 55%, transparent);
+}
+
+.led-button.link-key {
+  width: auto;
+  display: inline-flex;
+  gap: 6px;
+  padding: 0 11px 0 9px;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.led-button.link-key::after {
+  content: none;
+}
+
+.github-plate:hover .link-key {
+  filter: brightness(1.08);
+}
+
+.github-plate:active .link-key {
+  translate: 0 1px;
+  box-shadow:
+    inset 0 2px 5px rgb(0 0 0 / 0.6),
+    0 0 0 rgb(0 0 0 / 0);
+}
+
+.github-plate:focus-visible .link-key {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
 /* ---------- FX ---------- */
 
 .fx-slot {

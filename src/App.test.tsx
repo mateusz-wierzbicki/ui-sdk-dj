@@ -37,3 +37,10 @@ test("an agent can find and change the console's controls", async () => {
   expect(screen.getByRole("slider", { name: "Deck 1 jog wheel" }).getAttribute("aria-valuenow")).toBe("45")
   expect(screen.getByRole("button", { name: "Deck 1 effect 1" }).getAttribute("aria-pressed")).toBe("true")
 })
+
+test("the GitHub plate links to the source and shows the star count", async () => {
+  render(<App />)
+  const link = await screen.findByRole("link", { name: "UI SDK DJ on GitHub, 42 stars" })
+  expect(link.getAttribute("href")).toBe("https://github.com/mateusz-wierzbicki/ui-sdk-dj")
+  expect(link.getAttribute("rel")).toContain("noopener")
+})
